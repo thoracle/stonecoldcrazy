@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Stone Cold Crazy</title>
+<meta name="description" content="Low-poly open-world mayhem in a frozen harbour town. Free, in your browser.">
+<meta property="og:title" content="Stone Cold Crazy">
+<meta property="og:description" content="Run, drive, shoot. Keep your cool while the heat rises.">
+<meta name="theme-color" content="#12181f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 1 30 9v14L16 31 2 23V9z' fill='%2328323c'/><path d='M16 7l8 5v9l-8 5-8-5v-9z' fill='%23ff6a3d'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body class="menu">
+<canvas id="view"></canvas>
+
+<div id="hud" aria-hidden="true">
+  <div id="heat"><div id="tube"><i></i><i></i><i></i><i></i><i></i><i></i></div><b id="heatname">ICE COLD</b></div>
+  <div id="score"><b id="mayhem">0</b><span id="combo"></span><em id="cash">$0</em></div>
+  <div id="job"></div>
+  <div id="mapbox"><canvas id="map" width="180" height="180"></canvas><div id="bars"><div id="hp"><i></i></div><div id="ar"><i></i></div></div></div>
+  <div id="gun"><b></b><span></span></div>
+  <div id="speed"></div>
+  <div id="cross"></div>
+  <div id="hint"></div>
+  <div id="feed"></div>
+  <div id="big"><b></b><span></span></div>
+  <div id="bust"><i></i></div>
+</div>
+<div id="hurt"></div>
+
+<div id="touch">
+  <div id="look"></div><div id="stick"><i></i></div>
+  <button data-k="fire" class="t-fire">FIRE</button><button data-k="jump" class="t-jump">JUMP</button>
+  <button data-k="use" class="t-use">USE</button><button data-k="weapon" class="t-weapon">SWAP</button>
+  <button data-k="sprint" class="t-sprint">RUN</button><button data-k="pause" class="t-pause" aria-label="Pause">II</button>
+</div>
+
+<main id="menu">
+  <h1><span>STONE</span><span>COLD</span><span>CRAZY</span></h1>
+  <nav>
+    <button id="play">Play</button>
+    <button data-panel="news">What's new <i id="newdot"></i></button>
+    <button data-panel="settings">Settings</button>
+    <button data-panel="controls">Controls</button>
+    <button data-panel="scores">High scores</button>
+  </nav>
+  <p id="status">Loading Basalt Bay…</p>
+</main>
+
+<section class="panel" id="news" hidden><h2>What's new</h2><div id="newslist"></div><button class="back">Back</button></section>
+<section class="panel" id="settings" hidden><h2>Settings</h2>
+  <label>Sound <input type="range" id="s-sound" min="0" max="1" step=".05"></label>
+  <label>Music <input type="range" id="s-music" min="0" max="1" step=".05"></label>
+  <label>Look speed <input type="range" id="s-sens" min=".3" max="2.5" step=".1"></label>
+  <label>Invert look <input type="checkbox" id="s-invert"></label>
+  <label>Graphics <select id="s-gfx"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></label>
+  <button class="back">Back</button></section>
+<section class="panel" id="controls" hidden><h2>Controls</h2>
+  <dl><dt>W A S D</dt><dd>Move / drive</dd><dt>Mouse</dt><dd>Look. Left button shoots, right button aims</dd><dt>Shift</dt><dd>Sprint</dd><dt>Space</dt><dd>Jump / handbrake</dd><dt>E</dt><dd>Get in or out, answer job phones</dd><dt>1 to 6, wheel</dt><dd>Change weapon</dd><dt>R</dt><dd>Change radio station</dd><dt>H</dt><dd>Horn</dd><dt>Esc or P</dt><dd>Pause</dd></dl>
+  <p>Lose the heat by staying out of sight, or pay $150 at Snowjob Respray (the teal S on your map). Job phones are the orange dots.</p>
+  <button class="back">Back</button></section>
+<section class="panel" id="scores" hidden><h2>High scores</h2><ol id="board"></ol><button class="back">Back</button></section>
+<section class="panel" id="paused" hidden><h2>Paused</h2><button id="resume">Resume</button><button data-panel="settings">Settings</button><button data-panel="controls">Controls</button><button id="quit">Main menu</button></section>
+<section class="panel" id="over" hidden><h2 id="overtitle"></h2><p id="overstats"></p>
+  <form id="scoreform"><label>Name <input id="initials" maxlength="12" autocomplete="off" placeholder="COLE"></label><button>Save score</button></form>
+  <button id="again">Back on the street</button></section>
+
+<div id="rotate"><b>Turn your phone sideways</b><span>Basalt Bay is a landscape kind of town.</span></div>
+<noscript>Stone Cold Crazy needs JavaScript and WebGL.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+// Boot, input, HUD, menus and the frame loop.
+import * as THREE from 'three';
+import { buildWorld, updateWorld, W, N, P, H, ROAD, road, blockC, blockType } from './world.js';
+import { initFx, updateFx } from './fx.js';
+import { initAudio, setVolumes, suspend, nextStation, engine, siren, audio, STATIONS } from './audio.js';
+import { G, input, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, give, newCar, explode, crime, cool } from './game.js';
+
+const $ = id => document.getElementById(id), body = document.body, view = $('view');
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('scc.'+k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('scc.'+k, JSON.stringify(v)); } catch { /* private mode */ } } };
+const touch = matchMedia('(pointer:coarse)').matches; G.touch = touch; if (touch) body.classList.add('touch');
+const opt = { sound: .8, music: .6, sens: 1, invert: false, gfx: touch ? 0 : 2, ...store.get('settings', {}) };
+G.best = store.get('best', 0);
+
+/* renderer */
+let renderer; const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(64, 1, .25, 1300);
+try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: !touch, preserveDrawingBuffer: location.search.includes('debug'), powerPreference: 'high-performance' }); } catch { $('status').textContent = 'This browser could not start WebGL, which the game needs. Try updating it or turning on hardware acceleration.'; $('play').disabled = true; throw new Error('no webgl'); }
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.type = THREE.PCFShadowMap;
+G.scene = scene; G.camera = camera;
+function applyOpt() {
+  const g = +opt.gfx; G.quality = g; renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.25, 2][g])); const sh = g > 0; if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
+  if (scene.fog) { scene.fog.far = [240, 340, 460][g]; scene.fog.near = [40, 55, 70][g]; } setVolumes(opt.sound, opt.music); size();
+}
+function size() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', size);
+buildWorld(scene); initFx(scene); spawnPlayer(blockC(8)+21, blockC(10)+16); setupCity(); G.cam.yaw = 2.6;
+newCar('shiv', G.me.x+5, G.me.z-3, Math.PI, { color: '#e0b14e' }).parked = true; applyOpt();
+
+/* markers */
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 40, 6, 1, true).translate(0, 20, 0), new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, opacity: .28, side: THREE.DoubleSide, depthWrite: false })); scene.add(beam);
+const phones = G.phones.map(p => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(.5), new THREE.MeshBasicMaterial({ color: '#ff8a3d' })); m.position.set(p.x, 2.2, p.z); const post = new THREE.Mesh(new THREE.BoxGeometry(.7, 1.5, .5), new THREE.MeshLambertMaterial({ color: '#d9542b' })); post.position.set(p.x, .9, p.z); scene.add(m, post); return m; });
+
+/* input */
+const keys = {}; let locked = false, noLock = false;
+const axes = () => { input.f = (keys.KeyW || keys.ArrowUp ? 1 : 0)-(keys.KeyS || keys.ArrowDown ? 1 : 0); input.s = (keys.KeyD || keys.ArrowRight ? 1 : 0)-(keys.KeyA || keys.ArrowLeft ? 1 : 0); input.jump = !!keys.Space; input.sprint = !!(keys.ShiftLeft || keys.ShiftRight); };
+addEventListener('keydown', e => {
+  if (G.state !== 'play') { if (e.code === 'KeyP' && G.state === 'pause') resume(); return; } if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
+  keys[e.code] = true; axes(); if (/Space|Arrow|Tab/.test(e.code)) e.preventDefault();
+  if (e.code === 'KeyE' || e.code === 'KeyF') input.use = true; if (e.code === 'KeyH') input.horn = true; if (e.code === 'KeyR' && G.me.car) toast(nextStation(), 'RADIO'); if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (/^Digit[1-6]$/.test(e.code)) selectWeapon(0, +e.code[5]-1);
+});
+addEventListener('keyup', e => { keys[e.code] = false; if (!touch) axes(); });
+const K = .0023; addEventListener('mousemove', e => { if (G.state === 'play' && (locked || noLock)) look(e.movementX*K*opt.sens, e.movementY*K*opt.sens*(opt.invert ? -1 : 1)); });
+view.addEventListener('mousedown', e => { if (G.state !== 'play') return; if (!locked && !noLock && !touch) return lock(); if (e.button === 0) { input.fire = input.fireP = true; } if (e.button === 2) input.aim = true; });
+addEventListener('mouseup', e => { if (e.button === 0) input.fire = false; if (e.button === 2) input.aim = false; }); addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('wheel', e => { if (G.state === 'play') selectWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+function lock() { if (touch || !view.requestPointerLock) { noLock = true; return; } try { const p = view.requestPointerLock(); p?.catch?.(() => { noLock = true; }); } catch { noLock = true; } }
+document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === view; if (locked) noLock = false; if (was && !locked && G.state === 'play' && !G.me.dead) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') pause(); });
+function clearInput() { for (const k in keys) keys[k] = false; Object.assign(input, { f: 0, s: 0, sprint: false, jump: false, fire: false, fireP: false, aim: false, use: false, horn: false }); document.querySelectorAll('#touch .down').forEach(b => b.classList.remove('down')); }
+
+/* touch */
+{ const st = $('stick'), nub = st.firstElementChild; let sid = null; const mv = e => { const r = st.getBoundingClientRect(); let x = (e.clientX-r.left-r.width/2)/50, y = (e.clientY-r.top-r.height/2)/50; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } nub.style.transform = `translate(${x*38}px,${y*38}px)`; input.s = Math.abs(x) < .15 ? 0 : x; input.f = Math.abs(y) < .15 ? 0 : -y; };
+  st.onpointerdown = e => { sid = e.pointerId; st.setPointerCapture(sid); mv(e); }; st.onpointermove = e => { if (e.pointerId === sid) mv(e); }; st.onpointerup = st.onpointercancel = () => { sid = null; input.s = input.f = 0; nub.style.transform = ''; };
+  const lk = $('look'); let lid = null, lx, ly; const drag = e => { look((e.clientX-lx)*.006*opt.sens, (e.clientY-ly)*.005*opt.sens*(opt.invert ? -1 : 1)); lx = e.clientX; ly = e.clientY; }; lk.onpointerdown = e => { if (lid !== null || !touch) return; lid = e.pointerId; lx = e.clientX; ly = e.clientY; lk.setPointerCapture(lid); }; lk.onpointermove = e => { if (e.pointerId === lid) drag(e); }; lk.onpointerup = lk.onpointercancel = e => { if (e.pointerId === lid) lid = null; };
+  document.querySelectorAll('#touch button').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { b.setPointerCapture(e.pointerId); lx = e.clientX; ly = e.clientY; if (k === 'pause') return pause(); if (k === 'weapon') return selectWeapon(1); if (k === 'use') { input.use = true; return; } if (k === 'sprint') { if (G.me.car) { toast(nextStation(), 'RADIO'); return; } input.sprint = !input.sprint; b.classList.toggle('down', input.sprint); return; } input[k] = true; if (k === 'fire') input.fireP = true; b.classList.add('down'); }; b.onpointermove = e => { if (k === 'fire' && input.fire) drag(e); }; b.onpointerup = b.onpointercancel = () => { if (k === 'fire' || k === 'jump') { input[k] = false; b.classList.remove('down'); } }; });
+}
+
+/* menus */
+const panels = [...document.querySelectorAll('.panel')]; let backTo = null;
+function show(id) { panels.forEach(p => p.hidden = p.id !== id); if (id === 'news') { $('newdot').classList.remove('on'); store.set('seen', latest); } if (id === 'scores') loadBoard(); if (id) $(id).scrollTop = 0; }
+document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => { backTo = G.state === 'pause' ? 'paused' : null; show(b.dataset.panel); }); document.querySelectorAll('.back').forEach(b => b.onclick = () => show(backTo));
+function start() { initAudio(opt); body.classList.remove('menu'); show(null); clearInput(); G.state = 'play'; suspend(false); lock(); if (touch) { document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } if (!G.intro) { G.intro = true; big('BASALT BAY', touch ? 'Steal something fast.' : 'Press E by a car. Steal something fast.'); } }
+function pause() { if (G.state !== 'play' || G.me.dead) return; G.state = 'pause'; clearInput(); suspend(true); show('paused'); if (document.pointerLockElement) document.exitPointerLock(); }
+function resume() { G.state = 'play'; show(null); clearInput(); suspend(false); lock(); }
+$('play').onclick = start; $('resume').onclick = resume; $('quit').onclick = () => { G.state = 'menu'; body.classList.add('menu'); show(null); engine(false, 0); siren(0); };
+for (const [k, id] of [['sound', 's-sound'], ['music', 's-music'], ['sens', 's-sens'], ['invert', 's-invert'], ['gfx', 's-gfx']]) { const e = $(id), c = e.type === 'checkbox'; c ? e.checked = opt[k] : e.value = opt[k]; e.oninput = () => { opt[k] = c ? e.checked : +e.value; store.set('settings', opt); applyOpt(); }; }
+let latest = ''; fetch('changelog.json').then(r => r.json()).then(list => {
+  latest = list[0].version; if (store.get('seen', '') !== latest) $('newdot').classList.add('on'); const el = (t, x, par) => { const e = document.createElement(t); if (x) e.textContent = x; par.append(e); return e; };
+  for (const r of list) { const d = el('div', '', $('newslist')); d.className = 'rel'; el('h3', `${r.version}  ${r.title}`, d); el('small', r.date, d); for (const [k, t] of [['new', 'New'], ['fixed', 'Fixed']]) if (r[k]?.length) { el('h4', t, d); const u = el('ul', '', d); r[k].forEach(x => el('li', x, u)); } } $('status').textContent = 'Version '+latest;
+}).catch(() => { $('newslist').textContent = 'The update list could not be loaded.'; $('status').textContent = ''; });
+
+/* scores: Flask leaderboard when it is there, this browser otherwise */
+let api = false; const ready = location.hostname.endsWith('github.io') ? Promise.resolve() : fetch('api/scores').then(r => { api = r.ok && r.headers.get('content-type')?.includes('json'); }).catch(() => {});
+async function loadBoard() { await ready; let l = store.get('scores', []); if (api) try { l = await (await fetch('api/scores')).json(); } catch { /* keep local */ } $('board').replaceChildren(...l.slice(0, 10).map(s => { const i = document.createElement('li'), v = document.createElement('span'); i.textContent = s.name; v.textContent = s.score.toLocaleString(); i.append(v); return i; })); if (!l.length) $('board').textContent = 'No scores yet. Go cause some trouble.'; }
+G.onEnd = () => { store.set('best', G.best); setTimeout(() => { if (document.pointerLockElement) document.exitPointerLock(); G.state = 'over'; clearInput(); siren(0); const r = G.run; $('overtitle').textContent = r.how === 'busted' ? 'In the cooler' : 'Stone cold'; $('overstats').textContent = `Mayhem ${r.score.toLocaleString()}${G.newBest && r.score ? ', a new best' : ' (best '+G.best.toLocaleString()+')'}. Peak trouble: ${HEAT_NAMES[r.level].toLowerCase()}. Vehicles wrecked: ${r.wrecks}.`; $('scoreform').hidden = !r.score; $('initials').value = store.get('name', ''); show('over'); }, 2600); big(G.how === 'busted' ? 'IN THE COOLER' : 'STONE COLD', G.how === 'busted' ? 'Busted. They kept your guns.' : 'You have been iced'); };
+$('scoreform').onsubmit = async e => { e.preventDefault(); const name = ($('initials').value.trim() || 'COLE').toUpperCase().slice(0, 12), s = { name, score: G.run.score }; store.set('name', name); const l = store.get('scores', []); l.push(s); l.sort((a, b) => b.score-a.score); store.set('scores', l.slice(0, 10)); $('scoreform').hidden = true; await ready; if (api) fetch('api/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {}); };
+$('again').onclick = () => { respawn(); $('big').classList.remove('on'); resume(); };
+
+/* HUD */
+const set = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.textContent = v; } }; let bigT = 0;
+function big(t, s) { $('big').children[0].textContent = t; $('big').children[1].textContent = s || ''; $('big').classList.add('on'); bigT = 3.4; }
+function toast(t, s) { const d = document.createElement('div'); if (s) { const m = document.createElement('small'); m.textContent = s; d.append(m); } d.append(t); $('feed').append(d); while ($('feed').children.length > 3) $('feed').firstChild.remove(); setTimeout(() => d.remove(), 2600); }
+const mapImg = document.createElement('canvas'), MS = 1; { const L = (H+30)*2*MS; mapImg.width = mapImg.height = L; const g = mapImg.getContext('2d'); g.fillStyle = '#c9dbe2'; g.fillRect(0, 0, L, L); const t = v => (v+H+30)*MS; g.fillStyle = '#46525e'; g.fillRect(t(-H-7), t(-H-7), (2*H+14)*MS, (2*H+14)*MS); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const b = blockType(blockC(i), blockC(j)); g.fillStyle = { P: '#7fae98', R: '#d8b766', I: '#a9dcea', L: '#93a1ab', S: '#4fc3d4', T: '#2f3741' }[b] || '#b4c2ca'; const s = P-ROAD; g.fillRect(t(blockC(i)-s/2), t(blockC(j)-s/2), s*MS, s*MS); } g.fillStyle = '#8999a5'; for (const c of W.colliders) g.fillRect(t(c.x0), t(c.z0), (c.x1-c.x0)*MS, (c.z1-c.z0)*MS); }
+const mg = $('map').getContext('2d');
+function drawMap() {
+  const me = G.me, a = G.cam.yaw, z = me.car ? .62 : .85; mg.fillStyle = '#2a5a6e'; mg.fillRect(0, 0, 180, 180); mg.save(); mg.translate(90, 90); mg.rotate(a+Math.PI); mg.scale(z, z); mg.drawImage(mapImg, (-me.x-H-30)*1, (-me.z-H-30)*1, mapImg.width/MS, mapImg.height/MS); mg.restore();
+  const s = Math.sin(a), c = Math.cos(a), dot = (x, y, col, r = 4, clamp, ch) => { const dx = x-me.x, dz = y-me.z; let px = (-dx*c+dz*s)*z, py = -(dx*s+dz*c)*z; const l = Math.hypot(px, py); if (l > 80) { if (!clamp) return; px *= 80/l; py *= 80/l; } mg.fillStyle = '#10161c'; mg.fillRect(90+px-r-1, 90+py-r-1, r*2+2, r*2+2); mg.fillStyle = col; mg.fillRect(90+px-r, 90+py-r, r*2, r*2); if (ch) { mg.fillStyle = '#10161c'; mg.font = '900 11px Arial'; mg.textAlign = 'center'; mg.fillText(ch, 90+px, 94+py); } };
+  for (const k of G.cars) if (!k.wreck) { if (k.driver === 'law') dot(k.x, k.z, G.clock%.5 < .25 ? '#ff4a3a' : '#5a8cff', 3); else if (k.driver === 'gang') dot(k.x, k.z, '#b06aff', 3); } for (const p of G.peds) if (p.u && !p.dead && (p.f === 'law' || p.tg === me)) dot(p.x, p.z, p.f === 'law' ? '#5a8cff' : '#b06aff', 2);
+  if (!G.contract) for (const p of G.phones) dot(p.x, p.z, '#ff8a3d', 3); const r = near(W.places.respray, me); dot(r[0], r[1], '#4fc3d4', 6, G.level > 0, 'S'); const x = near(W.places.clinic, me); dot(x[0], x[1], '#ff8a8a', 5, false, '+'); if (G.heli) dot(G.heli.x, G.heli.z, '#fff', 4, true); if (G.contract && G.contract.x != null) dot(G.contract.x, G.contract.z, '#ffc45a', 5, true);
+  mg.save(); mg.translate(90, 90); mg.rotate(-(me.h-a)); mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(6, 7); mg.lineTo(0, 3); mg.lineTo(-6, 7); mg.fillStyle = '#ff6a3d'; mg.strokeStyle = '#10161c'; mg.lineWidth = 2; mg.stroke(); mg.fill(); mg.restore();
+}
+const pips = [...document.querySelectorAll('#tube i')]; let mapT = 0;
+function hud(dt) {
+  const me = G.me, w = WEAPONS[me.w]; for (const m of G.msgs.splice(0)) m.big ? big(m.text, m.sub) : toast(m.text, m.sub); if (bigT > 0 && (bigT -= dt) <= 0) $('big').classList.remove('on');
+  pips.forEach((p, i) => p.classList.toggle('on', i < G.level)); $('heat').classList.toggle('hidden-from', G.level > 0 && G.clock-G.seen > 3); set('heatname', HEAT_NAMES[G.level]); set('mayhem', G.mayhem.toLocaleString()); set('combo', G.combo > 1.2 ? 'x'+G.combo.toFixed(1) : ''); set('cash', '$'+G.cash.toLocaleString());
+  $('hp').firstChild.style.width = Math.max(0, me.hp)+'%'; $('ar').firstChild.style.width = me.armor+'%'; const tank = me.car?.type === 'tank', g = $('gun').children; g[0].textContent = tank ? 'MAIN GUN' : w.name; g[1].textContent = tank || !me.w ? '' : Math.floor(me.weapons[w.id] || 0); set('speed', me.car ? Math.round(Math.hypot(me.vx, me.vz)*3.6)+' km/h  '+STATIONS[audio.station] : '');
+  $('hurt').style.opacity = Math.min(.8, G.hurtT*2+(me.hp < 25 ? .25 : 0)); $('cross').classList.toggle('hit', G.hitT > 0); $('bust').style.display = me.busted > .1 ? 'block' : 'none'; $('bust').firstChild.style.width = me.busted*50+'%';
+  const c = G.contract; set('job', c ? `${c.title}  ${Math.floor(c.time/60)}:${String(Math.floor(c.time%60)).padStart(2, '0')}\n${c.kind === 'gang' || c.kind === 'courier' ? c.n+' left. ' : ''}${c.got ? 'Deliver it to the marker' : c.text}` : '');
+  let h = ''; const key = touch ? 'USE' : 'E'; if (me.dead) h = ''; else if (me.car?.burn > 0) h = `${key}: BAIL OUT`; else if (!me.car) { if (!c && G.phones.some(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6)) h = `${key}: answer the phone`; else if (G.cars.some(k => !k.wreck && k.hp > 0 && Math.hypot(k.x-me.x, k.z-me.z)-k.s.len*.25 < 4.2)) h = `${key}: get in`; } set('hint', h);
+  if ((mapT -= dt) < 0) { mapT = .04; drawMap(); }
+}
+
+/* loop */
+const manual = new URLSearchParams(location.search).get('debug') === 'manual'; let last = performance.now(), menuA = 0, slow = 0;
+export function frame(dt) {
+  if (G.state === 'play') { const n = Math.ceil(dt/.02); for (let i = 0; i < n; i++) update(dt/n); updateCamera(dt); hud(dt); }
+  else if (G.state === 'menu') { menuA += dt*.05; G.clock += dt; const r = 190; const mx = blockC(9), mz = blockC(8); camera.position.set(mx+Math.sin(menuA)*r, 98, mz+Math.cos(menuA)*r); camera.lookAt(mx+Math.sin(menuA+1.2)*60, 20, mz+Math.cos(menuA+1.2)*40); }
+  if (G.state !== 'pause') { updateFx(dt); updateWorld(dt, camera, G.state === 'menu' ? camera.position : G.me, scene, G.clock); }
+  const c = G.contract; beam.visible = !!c && c.x != null; if (beam.visible) { beam.position.set(c.x, 0, c.z); beam.rotation.y += dt; } for (const p of phones) { p.visible = !c; p.rotation.y += dt*2; }
+}
+function loop(t) { requestAnimationFrame(loop); const dt = Math.min(.1, (t-last)/1000); last = t; if (body.dataset.manual || manual) return; frame(dt); renderer.render(scene, camera); }
+requestAnimationFrame(loop);
+if (new URLSearchParams(location.search).has('debug')) window.SCC = { G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give, newCar, explode, crime, cool, selectWeapon, respawn, look, start, spawnPlayer };

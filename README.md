@@ -1,2 +1,58 @@
-# stonecoldcrazy
-Modern Mayhem in your browser
+# Stone Cold Crazy
+
+Modern mayhem in your browser. A low-poly, open-world action game set in Basalt Bay, a frozen volcanic harbour town. Run, drive and shoot, and see how long you last once the heat starts rising.
+
+**Play: https://thoracle.github.io/stonecoldcrazy/**
+
+Vanilla JavaScript and [three.js](https://threejs.org/). No build step, and no Node. All the models, textures, sound effects and radio music are original and generated in code.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| W A S D | Move / drive |
+| Mouse | Look, left button shoots, right button aims |
+| Shift / Space | Sprint / jump, or handbrake |
+| E | Get in or out, answer a job phone |
+| 1 to 6, wheel | Change weapon |
+| R / H | Radio / horn |
+| Esc or P | Pause |
+
+Phones and tablets get touch controls, in landscape.
+
+## Run it locally
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python server.py
+```
+
+Then open http://127.0.0.1:5000. The Flask server adds a shared leaderboard stored in SQLite. GitHub Pages only serves static files, so the public version keeps high scores in each player's browser.
+
+The leaderboard trusts the scores that browsers send, so treat it as a bit of fun among friends.
+
+## Tests
+
+```
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/playwright install chromium
+.venv/bin/pytest tests
+```
+
+## What's new
+
+Add releases to the top of `changelog.json`, with `new` and `fixed` lists. The main menu shows them and marks unread ones.
+
+## Layout
+
+- `js/world.js` city plan, collision, day and night, weather
+- `js/models.js` people, vehicles and props
+- `js/game.js` simulation: player, traffic, police, gangs, heat, contracts
+- `js/audio.js` synthesised sound and radio
+- `js/fx.js` particles and explosions
+- `js/main.js` input, HUD, menus, frame loop
+
+## Licence
+
+[MIT](LICENSE). three.js is also MIT, see `vendor/THREE-LICENSE`.

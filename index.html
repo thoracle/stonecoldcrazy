@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Stone Cold Crazy</title>
 <meta name="description" content="Low-poly open-world mayhem in a frozen harbour town. Free, in your browser.">
 <meta property="og:title" content="Stone Cold Crazy">
 <meta property="og:description" content="Run, drive, shoot. Keep your cool while the heat rises.">
 <meta name="theme-color" content="#12181f">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 1 30 9v14L16 31 2 23V9z' fill='%2328323c'/><path d='M16 7l8 5v9l-8 5-8-5v-9z' fill='%23ff6a3d'/></svg>">
-<link rel="stylesheet" href="style.css?v=1.1.0">
-<script type="importmap">{"imports": {"three": "./vendor/three.module.js", "./js/world.js": "./js/world.js?v=1.1.0", "./js/models.js": "./js/models.js?v=1.1.0", "./js/game.js": "./js/game.js?v=1.1.0", "./js/fx.js": "./js/fx.js?v=1.1.0", "./js/audio.js": "./js/audio.js?v=1.1.0", "./js/cards.js": "./js/cards.js?v=1.1.0", "./js/preview.js": "./js/preview.js?v=1.1.0", "./js/ui.js": "./js/ui.js?v=1.1.0"}}</script>
+<link rel="stylesheet" href="style.css?v=1.2.0">
+<script type="importmap">{"imports": {"three": "./vendor/three.module.js", "./js/world.js": "./js/world.js?v=1.2.0", "./js/models.js": "./js/models.js?v=1.2.0", "./js/game.js": "./js/game.js?v=1.2.0", "./js/fx.js": "./js/fx.js?v=1.2.0", "./js/audio.js": "./js/audio.js?v=1.2.0", "./js/cards.js": "./js/cards.js?v=1.2.0", "./js/preview.js": "./js/preview.js?v=1.2.0", "./js/ui.js": "./js/ui.js?v=1.2.0"}}</script>
 </head>
 <body class="menu">
 <canvas id="view"></canvas>
@@ -28,6 +28,7 @@
   <div id="big"><b></b><span></span></div>
   <div id="bust"><i></i></div>
   <div id="won"></div>
+  <div id="pops"></div>
 </div>
 <div id="hurt"></div>
 
@@ -63,7 +64,7 @@
   <button class="back">Back</button></section>
 <section class="panel" id="controls" hidden><h2>Controls</h2>
   <dl><dt>W A S D</dt><dd>Move / drive</dd><dt>Mouse</dt><dd>Look. Left button shoots, right button aims</dd><dt>Shift</dt><dd>Sprint</dd><dt>Space</dt><dd>Jump / handbrake</dd><dt>E</dt><dd>Get in or out, answer job phones</dd><dt>1 to 6, wheel</dt><dd>Change weapon</dd><dt>G or Tab</dt><dd>Cards, gear, garage and market</dd><dt>R</dt><dd>Change radio station</dd><dt>H</dt><dd>Horn</dd><dt>Esc or P</dt><dd>Pause</dd></dl>
-  <p>Lose the heat by staying out of sight, or pay $150 at Snowjob Respray (the teal S on your map). People with work for you, and job phones, are the orange dots. They pay in cash and cards. Copies of a card level it up.</p>
+  <p>Lose the heat by staying out of sight, or pay $150 at Snowjob Respray (the teal S on your map). Orange lights in the sky mark work: people with jobs, and job phones. A gold light marks where the job wants you. They pay in cash and cards. Copies of a card level it up.</p>
   <button class="back">Back</button></section>
 <section class="panel" id="scores" hidden><h2>High scores</h2><ol id="board"></ol><button class="back">Back</button></section>
 <section class="panel" id="paused" hidden><h2>Paused</h2><button id="resume">Resume</button><button id="p-cards">Cards and gear</button><button data-panel="settings">Settings</button><button data-panel="controls">Controls</button><button id="restart">Restart</button><button id="quit">Main menu</button></section>
@@ -83,6 +84,6 @@
 </section>
 <div id="rotate"><b>Turn your phone sideways</b><span>Basalt Bay is a landscape kind of town.</span></div>
 <noscript>Stone Cold Crazy needs JavaScript and WebGL.</noscript>
-<script type="module" src="js/main.js?v=1.1.0"></script>
+<script type="module" src="js/main.js?v=1.2.0"></script>
 </body>
 </html>

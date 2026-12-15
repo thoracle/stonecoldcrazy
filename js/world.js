@@ -78,9 +78,10 @@ export function groundY(x, z) {
   return fx > e && fx < P-e && fz > e && fz < P-e ? .15 : 0;
 }
 // Ray against buildings and ground. Returns distance (or max).
-export function rayWorld(ox, oy, oz, dx, dy, dz, max) {
+// With `pad` it sweeps a ball of about that size instead of a thin ray, and ignores the ground.
+export function rayWorld(ox, oy, oz, dx, dy, dz, max, pad = 0) {
   let best = max;
-  if (dy < -1e-4) best = Math.min(best, oy/-dy);
+  if (!pad && dy < -1e-4) best = Math.min(best, oy/-dy);
   const ix = 1/(dx || 1e-9), iz = 1/(dz || 1e-9), iy = 1/(dy || 1e-9);
   // walk the collision grid cell by cell; colliders are registered in every cell they touch
   let cx = Math.floor(ox/CELL), cz = Math.floor(oz/CELL); const qx = dx > 0 ? 1 : -1, qz = dz > 0 ? 1 : -1, ddx = Math.abs(CELL*ix), ddz = Math.abs(CELL*iz);
@@ -88,7 +89,8 @@ export function rayWorld(ox, oy, oz, dx, dy, dz, max) {
   for (let n = 0; n < 40 && at < best; n++) {
     const list = grid.get(key(cx, cz));
     if (list) for (const c of list) {
-      const a = (c.x0-ox)*ix, b = (c.x1-ox)*ix, e = (c.z0-oz)*iz, f = (c.z1-oz)*iz, g = (-1-oy)*iy, h = (c.h-oy)*iy;
+      const r = pad && Math.min(pad, .55*Math.hypot(Math.max(c.x0-ox, ox-c.x1, 0), Math.max(c.z0-oz, oz-c.z1, 0))); // starting closer than that already: the ball is only as big as fits
+      const a = (c.x0-r-ox)*ix, b = (c.x1+r-ox)*ix, e = (c.z0-r-oz)*iz, f = (c.z1+r-oz)*iz, g = (-1-oy)*iy, h = (c.h+r-oy)*iy;
       const t0 = Math.max(Math.min(a, b), Math.min(e, f), Math.min(g, h), 0), t1 = Math.min(Math.max(a, b), Math.max(e, f), Math.max(g, h));
       if (t0 <= t1 && t0 < best) best = t0;
     }

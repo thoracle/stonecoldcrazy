@@ -6,7 +6,7 @@ import { initAudio, setVolumes, suspend, nextStation, engine, siren, audio, STAT
 import * as Cd from './cards.js';
 import { openUI, closeUI, uiOpen, openCreator, applyLook, hudCards } from './ui.js';
 import { makePed, restylePed, posePed } from './models.js';
-import { G, input, recalc, placeAt, gain, driveOut, keepCar, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, restart, starterCar, drop, give, newCar, explode, crime, cool } from './game.js';
+import { LOOT, G, input, recalc, placeAt, gain, driveOut, keepCar, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, restart, starterCar, drop, give, newCar, explode, crime, cool } from './game.js';
 
 const $ = id => document.getElementById(id), body = document.body, view = $('view');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('scc.'+k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('scc.'+k, JSON.stringify(v)); } catch { /* private mode */ } } };
@@ -21,7 +21,7 @@ const savedScores = () => { const l = store.get('scores', []); return Array.isAr
 const keepBest = () => store.set('best', Math.max(G.best, G.mayhem)); addEventListener('pagehide', keepBest);
 
 /* renderer */
-let renderer; const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(64, 1, .25, 1300);
+let renderer; const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(64, 1, .16, 1300);
 try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: !touch, preserveDrawingBuffer: location.search.includes('debug'), powerPreference: 'high-performance' }); } catch { $('status').textContent = 'This browser could not start WebGL, which the game needs. Try updating it or turning on hardware acceleration.'; $('play').disabled = true; throw new Error('no webgl'); }
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.type = THREE.PCFShadowMap;
 G.scene = scene; G.camera = camera;
@@ -34,8 +34,16 @@ addEventListener('resize', size);
 Cd.load(); buildWorld(scene); initFx(scene); G.home = [blockC(8)+21, blockC(10)+16]; spawnPlayer(...G.home); setupCity(); G.cam.yaw = 2.6; starterCar(); applyLook(); applyOpt();
 
 /* markers */
-const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 40, 6, 1, true).translate(0, 20, 0), new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, opacity: .28, side: THREE.DoubleSide, depthWrite: false })); scene.add(beam);
-const phones = G.phones.map(p => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(.5), new THREE.MeshBasicMaterial({ color: '#ff8a3d' })); m.position.set(p.x, 2.2, p.z); const post = new THREE.Mesh(new THREE.BoxGeometry(.7, 1.5, .5), new THREE.MeshLambertMaterial({ color: '#d9542b' })); post.position.set(p.x, .9, p.z); scene.add(m, post); if (p.npc) { const n = Cd.NPCS[p.npc], d = restylePed(makePed('player'), { ...Cd.DEFAULT_LOOK, ...n }); d.root.position.set(p.x+1.1, .15, p.z+.2); scene.add(d.root); p.ped = d; } return m; });
+// Beacons: a light up into the sky that clears the rooftops, and a ring on the ground the size of the spot you have to reach
+const shaft = r => { const g = new THREE.CylinderGeometry(r, r, 260, 12, 6, true).translate(0, 130, 0), q = g.attributes.position, c = new Float32Array(q.count*4); for (let i = 0; i < q.count; i++) c.set([1, 1, 1, (1-q.getY(i)/260)**1.4], i*4); g.setAttribute('color', new THREE.BufferAttribute(c, 4)); return g; }, WIDE = shaft(1.5), CORE = shaft(.5);
+function beacon(color, r, opacity) {
+  const root = new THREE.Group(), mat = o => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false, vertexColors: true }), wide = new THREE.Mesh(WIDE, mat(0)), core = new THREE.Mesh(CORE, mat(0)), ringM = mat(.8); ringM.vertexColors = false;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r-.35, r, 32).rotateX(-Math.PI/2), ringM); ring.position.y = .3; root.add(wide, core, ring); root.visible = false; scene.add(root);
+  return { root, set(x, z, reach) { // fades with distance, thickens so it still reads from across town, and thins out when you stand in it
+    const d = Math.hypot(x-camera.position.x, z-camera.position.z), k = Math.min(1, Math.max(0, (reach-d)/(reach*.3))); root.visible = k > 0; if (!root.visible) return; root.position.set(x, 0, z); const w = 1+d/160, near = Math.min(1, .25+d/30); wide.scale.set(w, 1, w); core.scale.set(w, 1, w); wide.material.opacity = opacity*.45*k*near; core.material.opacity = opacity*k*near; const p = 1+.06*Math.sin(G.clock*4); ring.scale.set(p, 1, p); } };
+}
+const goal = beacon('#ffd23f', 6, .9);
+const phones = G.phones.map(p => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(.5), new THREE.MeshBasicMaterial({ color: '#ff8a3d' })); m.position.set(p.x, 2.2, p.z); const post = new THREE.Mesh(new THREE.BoxGeometry(.7, 1.5, .5), new THREE.MeshLambertMaterial({ color: '#d9542b' })); post.position.set(p.x, .9, p.z); scene.add(m, post); p.beacon = beacon(p.npc ? '#ff6a3d' : '#ff9a52', 2.6, p.npc ? .8 : .5); if (p.npc) { const n = Cd.NPCS[p.npc], d = restylePed(makePed('player'), { ...Cd.DEFAULT_LOOK, ...n }); d.root.position.set(p.x+1.1, .15, p.z+.2); scene.add(d.root); p.ped = d; } return m; });
 
 /* input */
 const keys = {}; let locked = false, noLock = false;
@@ -57,6 +65,12 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && G.s
 function clearInput() { for (const k in keys) keys[k] = false; Object.assign(input, { f: 0, s: 0, sprint: false, jump: false, fire: false, fireP: false, aim: false, use: false, horn: false }); document.querySelectorAll('#touch .down').forEach(b => b.classList.remove('down')); }
 
 /* touch */
+// iOS ignores user-scalable=no, and touch-action on the page does not reach the buttons. Taps on the game never become page gestures;
+// menus keep scrolling and clicking, without pinch. If the page is already zoomed, a pinch is let through so it can be undone.
+const zoomed = () => (window.visualViewport?.scale || 1) > 1.02, block = e => { if (e.cancelable && !(zoomed() && e.touches?.length > 1)) e.preventDefault(); };
+for (const id of ['touch', 'view']) for (const ev of ['touchstart', 'touchmove', 'touchend']) $(id).addEventListener(ev, block, { passive: false });
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => { if (!zoomed()) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) block(e); }, { passive: false }); document.addEventListener('dblclick', e => e.preventDefault());
 { const st = $('stick'), nub = st.firstElementChild; let sid = null; const mv = e => { const r = st.getBoundingClientRect(); let x = (e.clientX-r.left-r.width/2)/50, y = (e.clientY-r.top-r.height/2)/50; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } nub.style.transform = `translate(${x*38}px,${y*38}px)`; input.s = Math.abs(x) < .15 ? 0 : x; input.f = Math.abs(y) < .15 ? 0 : -y; };
   st.onpointerdown = e => { sid = e.pointerId; st.setPointerCapture(sid); mv(e); }; st.onpointermove = e => { if (e.pointerId === sid) mv(e); }; st.onpointerup = st.onpointercancel = () => { sid = null; input.s = input.f = 0; nub.style.transform = ''; };
   const lk = $('look'); let lid = null, lx, ly; const drag = e => { look((e.clientX-lx)*.006*opt.sens, (e.clientY-ly)*.005*opt.sens*(opt.invert ? -1 : 1)); lx = e.clientX; ly = e.clientY; }; lk.onpointerdown = e => { if (lid !== null || !touch) return; lid = e.pointerId; lx = e.clientX; ly = e.clientY; lk.setPointerCapture(lid); }; lk.onpointermove = e => { if (e.pointerId === lid) drag(e); }; lk.onpointerup = lk.onpointercancel = e => { if (e.pointerId === lid) lid = null; };
@@ -104,11 +118,24 @@ function drawMap() {
   if (!G.contract) for (const p of G.phones) dot(p.x, p.z, '#ff8a3d', 3); const r = near(W.places.respray, me); dot(r[0], r[1], '#4fc3d4', 6, G.level > 0, 'S'); const gq = near(W.places.garage, me), lq = near(W.places.lot, me), vq = near(W.places.showroom, me); dot(gq[0], gq[1], '#b7ff5a', 6, G.me.car && !G.me.car.own && !G.level, 'G'); dot(lq[0], lq[1], '#8fdc9c', 5, false, '$'); dot(vq[0], vq[1], '#ff7fb0', 5, false, '$'); const x = near(W.places.clinic, me); dot(x[0], x[1], '#ff8a8a', 5, false, '+'); if (G.heli) dot(G.heli.x, G.heli.z, '#fff', 4, true); if (G.contract && G.contract.x != null) dot(G.contract.x, G.contract.z, '#ffc45a', 5, true);
   mg.save(); mg.translate(90, 90); mg.rotate(-(me.h-a)); mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(6, 7); mg.lineTo(0, 3); mg.lineTo(-6, 7); mg.fillStyle = '#ff6a3d'; mg.strokeStyle = '#10161c'; mg.lineWidth = 2; mg.stroke(); mg.fill(); mg.restore();
 }
+// Points fly off whatever earned them, hang for a moment, then shoot up into the score
+const popEls = Array.from({ length: 16 }, () => { const e = document.createElement('div'); e.append(document.createElement('b'), document.createElement('span')); $('pops').append(e); return e; }), PV = new THREE.Vector3(), calm = matchMedia('(prefers-reduced-motion: reduce)'); let bumpT = 0;
+function pops(dt) {
+  $('mayhem').style.transform = bumpT > 0 ? `scale(${1+bumpT*1.4})` : ''; bumpT = Math.max(0, bumpT-dt);
+  for (const q of G.pops) { q.t += dt; if (q.t >= 1.25 && !calm.matches) bumpT = .16; } G.pops = G.pops.filter(q => q.t < 1.25);
+  if (G.pops.length) camera.updateMatrixWorld(); const tx = innerWidth-60, ty = 34;
+  popEls.forEach((e, i) => {
+    const q = G.pops[i]; if (!q) { if (e.className) e.className = ''; return; } const cls = 'on'+(q.n >= 1000 ? ' huge' : q.n >= 150 ? ' mid' : ''), txt = '+'+q.n.toLocaleString(); if (e.className !== cls) e.className = cls; if (e.firstChild.textContent !== txt) e.firstChild.textContent = txt; if (e.lastChild.textContent !== q.label) e.lastChild.textContent = q.label;
+    PV.set(q.x, q.y, q.z).project(camera); const back = PV.z > 1 ? -1 : 1; let x = Math.min(innerWidth-90, Math.max(90, (PV.x*back+1)/2*innerWidth)), y = back < 0 ? innerHeight*.7 : Math.min(innerHeight-70, Math.max(90, (1-PV.y)/2*innerHeight)), s = 1, o = 1;
+    if (calm.matches) o = Math.min(1, (1.25-q.t)*3); else { const a = Math.min(1, q.t/.16), f = Math.max(0, (q.t-.8)/.45)**2; s = a < 1 ? .3+1.1*a : 1+.4*Math.max(0, 1-(q.t-.16)/.12); y -= 55*(1-(1-Math.min(1, q.t/.8))**3); x += (tx-x)*f; y += (ty-y)*f; s *= 1-.55*f; o = 1-.5*f; }
+    e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%) scale(${s.toFixed(3)})`; e.style.opacity = o.toFixed(2);
+  });
+}
 const pips = [...document.querySelectorAll('#tube i')]; let mapT = 0;
 function hud(dt) {
   const me = G.me, w = WEAPONS[me.w]; for (const m of G.msgs.splice(0)) m.big ? big(m.text, m.sub) : toast(m.text, m.sub); if (bigT > 0 && (bigT -= dt) <= 0) $('big').classList.remove('on');
   pips.forEach((p, i) => p.classList.toggle('on', i < G.level)); $('heat').classList.toggle('hidden-from', G.level > 0 && G.clock-G.seen > 3); set('heatname', HEAT_NAMES[G.level]); set('mayhem', G.mayhem.toLocaleString()); set('combo', G.combo > 1.2 ? 'x'+G.combo.toFixed(1) : ''); set('cash', '$'+G.cash.toLocaleString());
-  $('hp').firstChild.style.width = Math.max(0, me.hp/me.max*100)+'%'; hudCards(dt); $('ar').firstChild.style.width = me.armor+'%'; const tank = me.car?.type === 'tank', g = $('gun').children; g[0].textContent = tank ? 'MAIN GUN' : w.name; g[1].textContent = tank || !me.w ? '' : Math.floor(me.weapons[w.id] || 0); set('speed', me.car ? Math.round(Math.hypot(me.vx, me.vz)*3.6)+' km/h  '+STATIONS[audio.station]+(me.car.s.nitro ? `  Nitro ${Math.max(0, Math.round((me.car.nit ?? 1)*100))}%` : '') : '');
+  $('hp').firstChild.style.width = Math.max(0, me.hp/me.max*100)+'%'; hudCards(dt); pops(dt); $('ar').firstChild.style.width = me.armor+'%'; const tank = me.car?.type === 'tank', g = $('gun').children; g[0].textContent = tank ? 'MAIN GUN' : w.name; g[1].textContent = tank || !me.w ? '' : Math.floor(me.weapons[w.id] || 0); set('speed', me.car ? Math.round(Math.hypot(me.vx, me.vz)*3.6)+' km/h  '+STATIONS[audio.station]+(me.car.s.nitro ? `  Nitro ${Math.max(0, Math.round((me.car.nit ?? 1)*100))}%` : '') : '');
   $('hurt').style.opacity = Math.min(.8, G.hurtT*2+(me.hp < me.max*.25 ? .25 : 0)); $('cross').classList.toggle('hit', G.hitT > 0); $('bust').style.display = me.busted > .1 ? 'block' : 'none'; $('bust').firstChild.style.width = me.busted*50+'%';
   const c = G.contract; set('job', c ? `${c.title}  ${Math.floor(c.time/60)}:${String(Math.floor(c.time%60)).padStart(2, '0')}\n${c.kind === 'gang' || c.kind === 'courier' ? c.n+' left. ' : ''}${c.got ? 'Deliver it to the marker' : c.text}` : '');
   let h = ''; const key = touch ? 'USE' : 'E', pl = !me.dead && placeAt(); if (me.dead) h = ''; else if (pl) h = `${key}: ${pl === 'garage' ? (me.car && !me.car.own ? 'garage, keep this car' : 'garage') : pl === 'lot' ? 'browse the car lot' : 'browse the showroom'}`; else if (me.car?.burn > 0) h = `${key}: BAIL OUT`; else if (!me.car) { if (!c && G.phones.some(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6)) { const q = G.phones.find(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6); h = `${key}: ${q.npc ? 'work for '+Cd.NPCS[q.npc].name : 'answer the phone'}`; } else if (G.cars.some(k => !k.wreck && k.hp > 0 && Math.hypot(k.x-me.x, k.z-me.z)-k.s.len*.25 < 4.2)) h = `${key}: get in`; } set('hint', h);
@@ -121,8 +148,8 @@ export function frame(dt) {
   if (G.state === 'play') { const n = Math.ceil(dt/.02); for (let i = 0; i < n; i++) update(dt/n); updateCamera(dt); hud(dt); }
   else if (G.state === 'menu') { menuA += dt*.05; G.clock += dt; const r = 190; const mx = blockC(9), mz = blockC(8); camera.position.set(mx+Math.sin(menuA)*r, 98, mz+Math.cos(menuA)*r); camera.lookAt(mx+Math.sin(menuA+1.2)*60, 20, mz+Math.cos(menuA+1.2)*40); }
   if (G.state !== 'pause') { updateFx(dt); updateWorld(dt, camera, G.state === 'menu' ? camera.position : G.me, scene, G.clock); }
-  const c = G.contract; beam.visible = !!c && c.x != null; if (beam.visible) { beam.position.set(c.x, 0, c.z); beam.rotation.y += dt; } for (const p of phones) { p.visible = !c; p.rotation.y += dt*2; } for (const p of G.phones) if (p.ped) { const d = Math.hypot(p.x-G.me.x, p.z-G.me.z); p.ped.root.visible = d < 160; if (d < 30) { p.ped.root.rotation.y = Math.atan2(G.me.x-p.x-1.1, G.me.z-p.z); posePed(p.ped, G.clock*2, .08, 0); } }
+  const c = G.contract, menu = G.state === 'menu'; if (c && c.x != null && !menu) goal.set(c.x, c.z, 4000); else goal.root.visible = false; for (const p of G.phones) if (c || menu) p.beacon.root.visible = false; else p.beacon.set(p.x, p.z, p.npc ? 750 : 320); for (const p of phones) { p.visible = !c; p.rotation.y += dt*2; } for (const p of G.phones) if (p.ped) { const d = Math.hypot(p.x-G.me.x, p.z-G.me.z); p.ped.root.visible = d < 160; if (d < 30) { p.ped.root.rotation.y = Math.atan2(G.me.x-p.x-1.1, G.me.z-p.z); posePed(p.ped, G.clock*2, .08, 0); } }
 }
 function loop(t) { requestAnimationFrame(loop); const dt = Math.min(.1, (t-last)/1000); last = t; if (body.dataset.manual || manual || G.state === 'cards') return; frame(dt); renderer.render(scene, camera); }
 requestAnimationFrame(loop);
-if (new URLSearchParams(location.search).has('debug')) window.SCC = { Cd, gain, driveOut, keepCar, openUI, closeUI, G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give: (gun, n) => { const id = Cd.IDS.find(i => Cd.CARDS[i].gun === gun); if (!Cd.S.cards[id]) Cd.addCard(id); Cd.wear(id); give(gun, n); }, newCar, explode, crime, cool, selectWeapon, respawn, restart, look, start, spawnPlayer, drop, pause, renderer };
+if (new URLSearchParams(location.search).has('debug')) window.SCC = { goal, LOOT, Cd, gain, driveOut, keepCar, openUI, closeUI, G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give: (gun, n) => { const id = Cd.IDS.find(i => Cd.CARDS[i].gun === gun); if (!Cd.S.cards[id]) Cd.addCard(id); Cd.wear(id); give(gun, n); }, newCar, explode, crime, cool, selectWeapon, respawn, restart, look, start, spawnPlayer, drop, pause, renderer };

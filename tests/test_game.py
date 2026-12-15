@@ -370,3 +370,71 @@ def test_buying_a_car_at_the_lot(page):
 def test_nitro_boosts(page):
     r = page.evaluate("() => {" + LOOP + """ const C = SCC.Cd, go = nitro => { const rec = C.addCar('shiv', '#c4553f'); if (nitro) { C.addCard('angry_nitro'); C.fitPart(rec, 3, 'angry_nitro'); } SCC.driveOut(rec, [-310, -244.7]); G.me.car.h = Math.PI/2; input.f = 1; input.sprint = true; f(30); return Math.hypot(G.me.vx, G.me.vz); }; return [go(false), go(true)]; }""")
     assert r[1] > r[0]+3
+
+
+# ------------------------------------------------- points in the air, beacons
+def test_points_fly_off_and_add_up_to_the_score(page):
+    r = page.evaluate("() => {" + LOOP + """ const seen = {}, c = SCC.newCar('hauler', G.me.x+3, G.me.z, 0); c.driver = 'civ'; input.use = true; SCC.frame(.02);
+      const p = G.pops.find(q => q.label === 'CARJACKED'), el = document.querySelector('#pops .on'); const out = [!!p, p && p.n === G.mayhem, el && el.textContent];
+      f(60); out.push(G.pops.length, document.querySelectorAll('#pops .on').length); return out; }""")
+    assert r == [True, True, "+50CARJACKED", 0, 0]
+
+
+def test_points_survive_a_pile_up_and_clear_on_restart(page):
+    r = page.evaluate("() => {" + LOOP + """ for (let i = 0; i < 30; i++) { const v = SCC.newCar('mule', G.me.x+40+i%6*5, G.me.z+Math.floor(i/6)*6, 0); v.by = G.me; v.hp = -1; v.burn = .01; }
+      f(4); const n = G.pops.length, bad = [...document.querySelectorAll('#pops .on')].some(e => /NaN|undefined/.test(e.style.transform+e.textContent)); SCC.restart(); SCC.frame(.02); return [n > 0 && n <= 16, bad, G.pops.length, G.mayhem]; }""")
+    assert r == [True, False, 0, 0]
+
+
+def test_beacons_mark_jobs_then_the_goal(page):
+    r = page.evaluate("() => {" + LOOP + """ const q = G.phones.find(p => p.npc); G.me.x = q.x; G.me.z = q.z+1; f(2); const out = [q.beacon.root.visible, SCC.goal.root.visible];
+      G.contract = { kind: 'courier', npc: q.npc, title: 'T', text: '', n: 3, time: 60, pay: 100, x: q.x+400, z: q.z }; f(2); const g = SCC.goal.root; out.push(g.visible, Math.round(g.position.x-q.x), G.phones.some(p => p.beacon.root.visible)); G.contract = null; f(1); out.push(g.visible, q.beacon.root.visible); return out; }""")
+    assert r == [True, False, True, 400, False, False, True]
+
+
+def test_people_can_drop_any_card(page):
+    r = page.evaluate("() => {" + LOOP + """ const { Cd, LOOT } = SCC, total = () => Object.values(Cd.S.cards).reduce((a, c) => a+c.n+1, 0), kill = () => { for (const p of G.peds) if (p !== G.me) { p.x = G.me.x+2; p.z = G.me.z; } SCC.explode(G.me.x+2, 0, G.me.z, 6, 900, null); };
+      const cards = () => G.pickups.filter(p => p.kind === 'card'), out = []; G.me.safe = 1e9; f(20); Object.assign(LOOT, { civ: 0, law: 0, gang: 0 }); kill(); out.push(cards().length); f(60);
+      Object.assign(LOOT, { civ: 1, law: 1, gang: 1 }); kill(); const n = cards().length, t = total(); out.push(n > 0, cards().every(p => Cd.CARDS[p.card])); const q = cards()[0]; G.me.x = q.x; G.me.z = q.z; f(2); out.push(total() > t, cards().length < n); return out; }""")
+    assert r == [0, True, True, True, True]
+
+
+# ------------------------------------------------------------ camera, iOS taps
+CAM_WALK = """(seed)=>{let q=seed;Math.random=()=>(q=(q*16807)%2147483647)/2147483647;const{G,W,input}=SCC,cam=G.camera,P=cam.position;SCC.start();let big=0,n=0,inW=0,jump=0,hid=0,worst=0,tight=0,flick=0,lv=true;
+ const cs=W.colliders.filter(c=>c.h>5&&c.x1-c.x0>6&&Math.abs(c.x0)<700&&Math.abs(c.z0)<700);
+ for(let k=0;k<40;k++){const c=cs[Math.floor(Math.random()*cs.length)];G.me.car=null;G.me.x=c.x0-.6;G.me.z=c.z0-.6;G.cam.yaw=Math.random()*6.28;G.cam.pitch=-.12;for(const v of G.cars)v.gone||(Math.hypot(v.x-G.me.x,v.z-G.me.z)<9&&(v.x+=40));
+  let t=0,px,pz,py,mx,mz;for(let i=0;i<150;i++){G.state='play';G.me.hp=100;G.level=G.heat=0;input.f=i%50<35?1:0;input.s=i%70<20?1:i%70>50?-1:0;if(i%60<25)SCC.look((k%2?1:-1)*.05,0);SCC.frame(1/60);
+   if(i>20){const d=Math.max(0,Math.hypot(P.x-px,P.y-py,P.z-pz)-Math.hypot(G.me.x-mx,G.me.z-mz));n++;if(d>.45){jump++;if(d>1.5)big++;}worst=Math.max(worst,d);if(W.colliders.some(c=>P.y<c.h&&P.x>c.x0-.02&&P.x<c.x1+.02&&P.z>c.z0-.02&&P.z<c.z1+.02))inW++;else if(W.colliders.some(c=>P.y<c.h&&P.x>c.x0-.2&&P.x<c.x1+.2&&P.z>c.z0-.2&&P.z<c.z1+.2))tight++;const vis=G.me.m.root.visible;if(!vis)hid++;if(vis!==lv)flick++;lv=vis}
+   px=P.x;py=P.y;pz=P.z;mx=G.me.x;mz=G.me.z}}
+ return{frames:n,inWall:inW,within20cm:tight,jumps:jump,worst:+worst.toFixed(2),hidden:hid,flicker:flick,big}}"""
+CAM_DRIVE = """()=>{const{G,W,input}=SCC,P=G.camera.position;SCC.restart();let n=0,big=0,inW=0;const cs=W.colliders.filter(c=>c.h>5&&c.x1-c.x0>6&&Math.abs(c.x0)<700&&Math.abs(c.z0)<700);let q=5;Math.random=()=>(q=(q*16807)%2147483647)/2147483647;
+ for(let k=0;k<16;k++){const c=cs[Math.floor(Math.random()*cs.length)];for(const v of G.cars)if(v!==G.me.car)v.x+=60;const v=SCC.newCar('mule',c.x0-3,c.z0-3,Math.random()*6.28);G.me.car=v;v.driver='me';let px,py,pz,mx,mz;for(let i=0;i<200;i++){G.state='play';G.me.hp=100;v.hp=500;G.level=G.heat=0;input.f=i%80<60?1:-1;input.s=i%50<25?1:-1;SCC.frame(1/60);if(G.me.car!==v)break;
+  if(i>20){const d=Math.max(0,Math.hypot(P.x-px,P.y-py,P.z-pz)-Math.hypot(G.me.x-mx,G.me.z-mz));n++;if(d>1.5)big++;if(W.colliders.some(c=>P.y<c.h&&P.x>c.x0&&P.x<c.x1&&P.z>c.z0&&P.z<c.z1))inW++}px=P.x;py=P.y;pz=P.z;mx=G.me.x;mz=G.me.z}G.me.car=null;v.driver=null}return{drive:n,big,inW}}"""
+
+
+def test_camera_beside_walls_and_corners(page):
+    r = page.evaluate(CAM_WALK, 222)
+    assert r["inWall"] == 0
+    assert r["big"] <= r["frames"]*.002, r
+    assert r["hidden"] <= r["frames"]*.01, r
+
+
+def test_camera_in_a_car_among_buildings(page):
+    r = page.evaluate(CAM_DRIVE)
+    assert r["drive"] > 1000 and r["inW"] == 0 and r["big"] <= 6, r
+
+
+def test_crosshair_stays_true_with_back_to_a_wall(page):
+    assert page.evaluate("() => {" + LOOP + """ const c = W.colliders.find(c => c.h > 9 && c.x1-c.x0 > 8 && c.z1-c.z0 > 8 && Math.abs(c.x0) < 600 && Math.abs(c.z0) < 600), V = G.camera.position.clone();
+      f(40, () => { G.me.x = c.x0-.6; G.me.z = (c.z0+c.z1)/2; G.cam.yaw = -Math.PI/2; G.cam.pitch = 0; G.me.aimT = 1; }); G.camera.getWorldDirection(V); return Math.abs(V.y) < .02; }""")
+
+
+def test_taps_on_the_game_never_reach_the_browser(browser, base):
+    p = open_game(browser, base, viewport={"width": 844, "height": 390}, has_touch=True, is_mobile=True)
+    p.evaluate("SCC.Cd.S.look = { ...SCC.Cd.DEFAULT_LOOK }")
+    r = p.evaluate("""() => { SCC.start(); const hit = (s, t) => !document.querySelector(s).dispatchEvent(new Event(t, { bubbles: true, cancelable: true }));
+      const ta = s => getComputedStyle(document.querySelector(s)).touchAction; return [hit('.t-fire', 'touchstart'), hit('.t-fire', 'touchend'), hit('#look', 'touchend'), hit('#stick', 'touchstart'), hit('#play', 'touchend'), hit('#play', 'gesturestart'), ta('.t-fire'), ta('#play'), ta('#cbody')]; }""")
+    assert r == [True, True, True, True, False, True, "none", "manipulation", "pan-y"]
+    p.tap(".t-sprint")
+    assert p.evaluate("SCC.input.sprint")
+    p.context.close()

@@ -292,17 +292,19 @@ export const PROPS = {
 };
 
 const pickGeo = {}, ringGeo = new THREE.TorusGeometry(.75, .04, 4, 6), ringMats = {};
-export function makePickup(kind) {
+export function makePickup(kind, col = '') { // col: rarity colour of a card
+  const key = kind+col;
   const b = new Builder();
   if (kind === 'health') b.box(0, -.1, 0, .7, .24, .24, '#ff5a4a', { bottom: true }).box(0, -.33, 0, .24, .7, .24, '#ff5a4a', { bottom: true });
   else if (kind === 'armor') b.box(0, -.35, 0, .6, .7, .3, '#57c7e0', { tx: 1.15, bottom: true });
   else if (kind === 'ammo') b.box(0, -.25, 0, .7, .4, .45, '#5c6b3c', { bottom: true }).box(0, .15, 0, .74, .08, .49, '#3f4a2a').box(0, -.12, .23, .4, .14, .02, '#f2d04a');
+  else if (kind === 'card') b.box(0, -.4, 0, .66, .92, .06, col, { bottom: true }).box(0, -.33, .032, .54, .78, .01, '#17212a').box(0, -.33, -.032, .54, .78, .01, '#17212a').box(0, -.12, .04, .26, .26, .01, col).box(0, -.12, -.04, .26, .26, .01, col);
   else if (kind === 'cash') b.box(0, -.12, 0, .5, .16, .28, '#7fc98a', { bottom: true }).box(0, -.125, 0, .12, .18, .29, '#f4f0e4', { bottom: true });
   const root = new THREE.Group();
   if (gunGeos[kind]) { const m = new THREE.Mesh(gunGeos[kind], vmat); m.position.set(0, .95, -.2); m.scale.setScalar(1.5); root.add(m); }
-  else root.add(new THREE.Mesh(pickGeo[kind] ||= b.geo(), vmat));
+  else root.add(new THREE.Mesh(pickGeo[key] ||= b.geo(), vmat));
   if (kind !== 'cash') {
-    const ring = new THREE.Mesh(ringGeo, ringMats[kind] ||= new THREE.MeshBasicMaterial({ color: kind === 'health' ? '#ff8a70' : kind === 'armor' ? '#7fe4ff' : '#ffc45a' }));
+    const ring = new THREE.Mesh(ringGeo, ringMats[key] ||= new THREE.MeshBasicMaterial({ color: kind === 'health' ? '#ff8a70' : kind === 'armor' ? '#7fe4ff' : col || '#ffc45a' }));
     ring.rotation.x = Math.PI/2; ring.position.y = -.5; root.add(ring);
   }
   return root;

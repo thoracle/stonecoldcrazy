@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.2.0",
+    "date": "2026-12-15",
+    "title": "Points in the air",
+    "new": [
+      "Points now fly off whatever earned them and into your score: roadkill, headshots, carjackings, wrecks, crashes, big air and more",
+      "Anyone who goes down has a chance of dropping a card. Its colour shows how rare it is",
+      "Tall beacons in the sky: orange where there is work, gold where the job wants you",
+      "A ring on the ground shows how close you need to get",
+      "The camera pulls in smoothly near walls and corners, rises to look over you when there is no room, and drifts round behind you as you run"
+    ],
+    "fixed": [
+      "Job markers no longer disappear behind buildings",
+      "Double tapping no longer zooms the page on iPhone and iPad",
+      "The camera no longer snaps, shakes or sits inside your head beside buildings",
+      "A quick reverse no longer spins the camera round"
+    ]
+  },
+  {
     "version": "1.1.0",
     "date": "2026-12-15",
     "title": "Pick a card",

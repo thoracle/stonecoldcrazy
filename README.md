@@ -23,7 +23,7 @@ Phones and tablets get touch controls, in landscape.
 
 ## Cards and cars
 
-Guns, clothes and car parts are all cards. Jobs pay in cards, and armed people drop gun cards. Copies of a card stack, and a stack plus cash buys levels 1 to 10. Ammo, health and armour are plain pickups.
+Guns, clothes and car parts are all cards. Jobs pay in cards, armed people drop gun cards, and anyone has a small chance of dropping any card (`LOOT` in `js/game.js`). Copies of a card stack, and a stack plus cash buys levels 1 to 10. Ammo, health and armour are plain pickups.
 
 A car you own is a set of slots. Buy one from a car lot or showroom, or drive a stolen one into a garage and pay for the paperwork. Cards move freely between cars. A wrecked car is gone for good, but its cards come back to you.
 

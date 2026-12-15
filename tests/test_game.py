@@ -227,21 +227,21 @@ def test_graphics_memory_levels_off(page):
 
 
 def test_menu_buttons_restart_quit_continue_and_over(page):
-    page.evaluate("SCC.G.cash = 5000; SCC.G.mayhem = 77; SCC.pause()")
+    page.evaluate("SCC.Cd.S.look = { ...SCC.Cd.DEFAULT_LOOK }; SCC.G.cash = 5000; SCC.G.mayhem = 77; SCC.pause()")
     page.click("#quit")
     assert page.inner_text("#play") == "Continue"
     page.click("#play")
     assert page.evaluate("[SCC.G.state, SCC.G.cash]") == ["play", 5000]
     page.evaluate("SCC.pause()")
     page.click("#restart")
-    assert page.evaluate("[SCC.G.state, SCC.G.cash, SCC.G.mayhem, SCC.G.best]") == ["play", 200, 0, 77]
+    assert page.evaluate("[SCC.G.state, SCC.G.cash, SCC.G.mayhem, SCC.G.best]") == ["play", 5000, 0, 77]
     page.evaluate("SCC.G.me.safe = 0; SCC.explode(SCC.G.me.x, 0, SCC.G.me.z, 8, 900, null)")
     page.click("#tomenu", timeout=8000)
     page.click("#play")
     assert page.evaluate("[SCC.G.state, SCC.G.me.dead, SCC.G.me.hp]") == ["play", False, 100]
 
 
-@pytest.mark.parametrize("key,value", [("settings", '"x"'), ("settings", '{"sound":"abc","gfx":9,"sens":null}'), ("settings", "{bad"), ("scores", '{"a":1}'), ("scores", "[null,5]"), ("best", '"lol"')])
+@pytest.mark.parametrize("key,value", [("settings", '"x"'), ("settings", '{"sound":"abc","gfx":9,"sens":null}'), ("settings", "{bad"), ("scores", '{"a":1}'), ("scores", "[null,5]"), ("best", '"lol"'), ("save", "{bad"), ("save", '{"v":1,"cards":{"nope":1,"snubnose":null},"cars":[null,{"type":"mule","parts":"x"}],"cash":"lots","market":{"list":[{}]},"look":{"skin":7}}')])
 def test_damaged_saves_do_not_break_the_game(browser, base, key, value):
     p = open_game(browser, base)
     p.route("**/api/scores", lambda r: r.fulfill(status=404, body=""))
@@ -252,7 +252,9 @@ def test_damaged_saves_do_not_break_the_game(browser, base, key, value):
     p.wait_for_function("document.getElementById('board').textContent.includes('No scores')")
     p.click("#scores .back")
     p.click("#play")
-    assert p.evaluate("SCC.frame(.03); Number.isFinite(SCC.G.best)")
+    if p.is_visible("#creator"):
+        p.click("#cr-done")
+    assert p.evaluate("SCC.frame(.03); Number.isFinite(SCC.G.best) && Number.isFinite(SCC.G.cash)")
     assert [e for e in p.errors if "404" not in e] == []
     p.context.close()
 
@@ -269,4 +271,102 @@ def test_file_versions_match_the_changelog():
     html = (ROOT / "index.html").read_text()
     latest = json.loads((ROOT / "changelog.json").read_text())[0]["version"]
     versions = re.findall(r"\?v=([\d.]+)", html)
-    assert len(versions) == 7 and set(versions) == {latest}
+    assert len(versions) == 1 + len(list((ROOT / "js").glob("*.js"))) and set(versions) == {latest}
+
+
+# ---------------------------------------------------------- cards and garage
+def test_creator_saves_and_survives_reload(browser, base):
+    p = open_game(browser, base)
+    p.click("#play")
+    p.fill("#cr-name", "Frosty")
+    for o in ("body:f", "hs:long", "hair:#3fb6c9", "eyes:#4f7d4a", "fh:none"):
+        p.click(f'[data-o="{o}"]')
+        assert p.get_attribute(f'[data-o="{o}"]', "aria-pressed") == "true"
+    p.click("#cr-done")
+    assert p.evaluate("SCC.G.state") == "play"
+    p.reload()
+    p.wait_for_function("window.SCC")
+    assert p.evaluate("(({ name, body, hs, hair }) => [name, body, hs, hair])(SCC.Cd.S.look)") == ["Frosty", "f", "long", "#3fb6c9"]
+    p.click("#play")
+    assert not p.is_visible("#creator") and p.evaluate("SCC.G.state") == "play"
+    assert p.errors == []
+    p.context.close()
+
+
+def test_copies_and_cash_level_a_card(page):
+    r = page.evaluate("""() => { const C = SCC.Cd, id = 'fur_hat', out = []; C.S.cash = 100; out.push(C.addCard(id), C.addCard(id)); out.push(C.levelUp(id)); C.addCard(id); const a = C.cardFx(id).hp; out.push(C.levelUp(id)); const s = C.S.cards[id]; out.push(s.lv, s.n, C.S.cash, C.cardFx(id).hp > a, C.levelUp(id));
+      C.S.cash = 1e6; C.addCard(id, 999); while (C.levelUp(id)); out.push(C.S.cards[id].lv, C.need(id)); return out; }""")
+    assert r == [True, False, False, True, 2, 0, 0, True, False, 10, None]
+
+
+def test_stats_never_pass_their_caps(page):
+    assert page.evaluate("""() => { const C = SCC.Cd; for (const id of C.IDS) { C.addCard(id); C.S.cards[id].lv = 10; } const g = C.sum(C.IDS); return Object.keys(C.STATS).filter(s => g[s] > C.STATS[s].max+1e-9); }""") == []
+
+
+def test_gear_changes_the_player(page):
+    r = page.evaluate("""() => { const C = SCC.Cd, m = SCC.G.me, a = m.max; C.addCard('yeti_coat'); C.wear('yeti_coat'); const b = m.max; C.takeOff('coat'); return [a, b > a, m.max === a, m.hp <= m.max]; }""")
+    assert r == [100, True, True, True]
+
+
+def test_jacked_car_kept_fitted_moved_and_lost(page):
+    r = page.evaluate("() => {" + LOOP + """ const C = SCC.Cd, g = W.places.garage[0], out = {}; C.S.cash = 5000; const v = SCC.newCar('hauler', g[0], g[1], 0); G.me.x = g[0]+3; G.me.z = g[1]; G.me.car = v; v.driver = 'me'; f(2);
+      out.kept = SCC.keepCar(); out.paid = 5000-C.S.cash; const rec = C.S.cars[0], top = v.s.acc; C.addCard('angry_six'); C.fitPart(rec, 0, 'angry_six'); out.faster = v.s.acc > top;
+      const two = C.addCar('firstcar', '#c4553f'); C.fitPart(two, 0, 'angry_six'); out.moved = [rec.parts[0], two.parts[0]]; out.back = v.s.acc === top; C.fitPart(rec, 0, 'angry_six');
+      v.hp = -1; v.burn = .01; G.me.car = null; G.me.x += 40; f(3); out.lost = !C.S.cars.includes(rec); out.card = !!C.S.cards.angry_six; out.free = !C.carOf('angry_six'); return out; }""")
+    assert r == {"kept": True, "paid": 450, "faster": True, "moved": [None, "angry_six"], "back": True, "lost": True, "card": True, "free": True}
+
+
+def test_garage_refuses_police_cars(page):
+    assert page.evaluate("() => { const { G, W } = SCC, g = W.places.garage[0], v = SCC.newCar('cruiser', g[0], g[1], 0); SCC.Cd.S.cash = 99999; G.me.car = v; v.driver = 'me'; return [SCC.keepCar(), SCC.Cd.S.cars.length]; }") == [False, 0]
+
+
+def test_job_pays_cards_and_street_guns_are_cards(page):
+    r = page.run(6, "if (i === 0) { G.n0 = Object.values(S.Cd.S.cards).reduce((a, c) => a+c.n+1, 0); G.contract = { kind: 'courier', npc: 'sprocket', title: 'T', text: '', n: 1, time: 30, pay: 400, x: G.me.x, z: G.me.z }; } if (i === 20) return [Object.values(S.Cd.S.cards).reduce((a, c) => a+c.n+1, 0) > G.n0, S.Cd.S.npc.sprocket]")
+    assert r == [True, 1]
+    r = page.run(2, "if (i === 0) S.drop('smg', G.me.x, G.me.z, 30, false, 'chatterbox'); if (i === 20) return [!!S.Cd.S.cards.chatterbox, S.Cd.S.fit.long, S.Cd.S.ammo.smg > 0]")
+    assert r == [True, "chatterbox", True]
+
+
+def test_dying_costs_cash_but_never_cards(page):
+    r = page.run(4, "if (i === 0) { S.Cd.addCard('last_word'); G.cash = 1000; G.me.safe = 0; S.explode(G.me.x, 0, G.me.z, 8, 900, null); } if (i === 60) { S.respawn(); return [G.cash, !!S.Cd.S.cards.last_word, S.Cd.S.fit.sidearm]; }")
+    assert r == [900, True, "snubnose"]
+
+
+def test_card_screens_by_hand(page):
+    page.evaluate("() => { const C = SCC.Cd; C.S.cash = 9000; C.addCard('fur_hat', 5); C.addCard('getaway_sneakers'); C.addCar('hauler', '#e0b14e'); C.addCard('tired_four', 3); SCC.frame(.03); }")
+    page.keyboard.press("g")
+    assert page.evaluate("[SCC.G.state, !!document.pointerLockElement]") == ["cards", False]
+    page.click("[data-slot=head]")
+    page.click("#cbody .tile[data-id=fur_hat]")
+    assert page.evaluate("SCC.Cd.S.fit.head") == "fur_hat"
+    page.click("[data-tab=garage]")
+    page.click("[data-part=engine]")
+    page.click("#cbody .tile[data-id=tired_four]")
+    assert page.evaluate("SCC.Cd.S.cars[0].parts[0]") == "tired_four"
+    page.click("[data-tab=dex]")
+    page.click("#cbody .tile[data-id=fur_hat]")
+    page.click("#levelup")
+    assert page.evaluate("SCC.Cd.S.cards.fur_hat.lv") == 2
+    page.click("#sheet .x")
+    unknown = page.locator("#cbody .tile.unk").first
+    assert "???" in unknown.inner_text()
+    page.click("[data-tab=market]")
+    page.evaluate("SCC.Cd.S.market.list[0].price = 50")
+    page.click("[data-tab=market]")
+    page.locator("#cbody .deal .go").first.click()
+    assert page.evaluate("SCC.Cd.S.cash") < 9000
+    page.locator("#cbody .deal button", has_text="List for").first.click()
+    assert page.evaluate("SCC.Cd.S.sells.length") == 1
+    page.keyboard.press("Escape")
+    assert page.evaluate("SCC.G.state") == "play"
+
+
+def test_buying_a_car_at_the_lot(page):
+    page.evaluate("() => { const { G, W } = SCC, l = W.places.lot[0]; G.cash = 2000; G.me.x = l[0]; G.me.z = l[1]; SCC.frame(.02); SCC.input.use = true; SCC.frame(.02); }")
+    page.click("[data-buy=mule]")
+    assert page.evaluate("[SCC.G.cash, SCC.Cd.S.cars.length, SCC.G.me.car.own.type, SCC.G.state]") == [800, 1, "mule", "play"]
+
+
+def test_nitro_boosts(page):
+    r = page.evaluate("() => {" + LOOP + """ const C = SCC.Cd, go = nitro => { const rec = C.addCar('shiv', '#c4553f'); if (nitro) { C.addCard('angry_nitro'); C.fitPart(rec, 3, 'angry_nitro'); } SCC.driveOut(rec, [-310, -244.7]); G.me.car.h = Math.PI/2; input.f = 1; input.sprint = true; f(30); return Math.hypot(G.me.vx, G.me.vz); }; return [go(false), go(true)]; }""")
+    assert r[1] > r[0]+3

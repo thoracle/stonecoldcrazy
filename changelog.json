@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.1.0",
+    "date": "2026-12-15",
+    "title": "Pick a card",
+    "new": [
+      "Create your character: body, skin, hair, eyes, facial hair and clothes",
+      "Collectable cards for guns, clothing and car parts. Copies of a card level it up",
+      "Six people around town now hand out work, and pay in cash and cards",
+      "Keep a car: buy one, or take one off the street and drive it into a garage",
+      "Car parts are cards, and move freely from one car to the next",
+      "Seven new cars, two showrooms and four car lots",
+      "A collection screen that shows what you have found and what is still out there",
+      "A first look at the card market, with simulated traders for now",
+      "Your cash, cards and cars are saved between visits"
+    ],
+    "fixed": [
+      "Getting busted no longer takes your guns, only some of your cash"
+    ]
+  },
+  {
     "version": "1.0.1",
     "date": "2026-12-15",
     "title": "Salt on the roads",

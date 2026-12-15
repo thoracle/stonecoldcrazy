@@ -8,7 +8,7 @@ const CH = 4, NC = N/CH; // blocks per render chunk
 const hash = (i, j, k = 0) => { const s = Math.sin(i*127.1+j*311.7+k*74.7)*43758.5453; return s-Math.floor(s); };
 const riverJ = i => 14+Math.round(2.2*Math.sin(i*.42));
 const FIXED = { '9,8': 'T', '20,20': 'T' };
-for (const [t, l] of [['C', [[7, 7], [21, 6], [12, 20], [24, 21]]], ['X', [[11, 9], [4, 18], [22, 18], [18, 4]]], ['S', [[6, 10], [16, 7], [10, 19], [23, 24], [3, 3]]]]) for (const [i, j] of l) FIXED[i+','+j] = t;
+for (const [t, l] of [['C', [[7, 7], [21, 6], [12, 20], [24, 21]]], ['X', [[11, 9], [4, 18], [22, 18], [18, 4]]], ['S', [[6, 10], [16, 7], [10, 19], [23, 24], [3, 3]]], ['G', [[7, 10], [21, 9], [11, 22], [2, 12], [25, 18]]], ['K', [[10, 10], [23, 12], [16, 22], [4, 6]]], ['V', [[11, 6], [19, 18]]]]) for (const [i, j] of l) FIXED[i+','+j] = t;
 function plan(i, j) {
   if (FIXED[i+','+j]) return FIXED[i+','+j]; if (j === riverJ(i)) return 'I';
   const r = hash(i, j), a = Math.hypot(i-9, j-8), b = Math.hypot(i-20, j-20), edge = Math.min(i, j, N-1-i, N-1-j);
@@ -29,7 +29,7 @@ let seed = 1977;
 const rnd = () => { seed = (seed*1664525+1013904223) >>> 0; return seed/4294967296; };
 const rr = (a, b) => a+rnd()*(b-a), pick = a => a[Math.floor(rnd()*a.length)];
 
-export const W = { colliders: [], ramps: [], props: [], places: { respray: [], clinic: [], station: [] }, parking: [], spots: [], night: 0, time: .77 };
+export const W = { colliders: [], ramps: [], props: [], places: { respray: [], clinic: [], station: [], garage: [], lot: [], showroom: [] }, parking: [], spots: [], night: 0, time: .77 };
 
 /* collision -------------------------------------------------------------- */
 const CELL = 31, grid = new Map(), propGrid = new Map(), key = (a, b) => a*1000+b;
@@ -130,8 +130,8 @@ function wallMat(style) {
   };
   return new THREE.MeshLambertMaterial({ vertexColors: true, map: canvasTex(128, 128, draw(false)), emissiveMap: canvasTex(128, 128, draw(true)), emissive: '#ffffff', emissiveIntensity: .5 });
 }
-const SIGNS = ['FROSTBITE BAR', 'GRAVEL RECORDS', 'MAMMOTH DONUTS', 'PERMAFROST PAWN', 'NO THAW LOUNGE', 'SLAB GYM', 'ICEPICK TOOLS', 'COLD NOODLE', 'CONSTABULARY', 'MERCY-ISH CLINIC', 'SNOWJOB RESPRAY', 'HOTEL BASALT'];
-const SCOL = ['#ff6a3d', '#ffd24a', '#ff7fb0', '#5cf0c8', '#7fd4ff', '#ff4a4a', '#ffb02e', '#b7ff5a', '#6fa8ff', '#ff6f6f', '#5cf0c8', '#ffdf8a'];
+const SIGNS = ['FROSTBITE BAR', 'GRAVEL RECORDS', 'MAMMOTH DONUTS', 'PERMAFROST PAWN', 'NO THAW LOUNGE', 'SLAB GYM', 'ICEPICK TOOLS', 'COLD NOODLE', 'CONSTABULARY', 'MERCY-ISH CLINIC', 'SNOWJOB RESPRAY', 'HOTEL BASALT', 'YOUR GARAGE', 'HONEST-ISH AUTOS', 'DEPRECIATION HOUSE'];
+const SCOL = ['#ff6a3d', '#ffd24a', '#ff7fb0', '#5cf0c8', '#7fd4ff', '#ff4a4a', '#ffb02e', '#b7ff5a', '#6fa8ff', '#ff6f6f', '#5cf0c8', '#ffdf8a', '#b7ff5a', '#ffd24a', '#ff7fb0'];
 
 /* city ------------------------------------------------------------------- */
 let walls, plain, signs, signMat, glowMat, poolMat, marks;
@@ -145,7 +145,7 @@ function tower(style, x, z, w, d, h, color, o = {}) {
 }
 function sign(i, x, y, z, w, face) { // face: 0 +z, 1 +x, 2 -z, 3 -x
   const s = Math.sin(face*Math.PI/2), c = Math.cos(face*Math.PI/2), h = w/6, q = (a, yy) => [x+a*c+s*.12, yy, z-a*s+c*.12];
-  const v = 1-i/12; signs.quad(q(-w/2, y), q(w/2, y), q(w/2, y+h), q(-w/2, y+h), '#ffffff', [0, v-1/12, 1, v]);
+  const v = 1-i/SIGNS.length; signs.quad(q(-w/2, y), q(w/2, y), q(w/2, y+h), q(-w/2, y+h), '#ffffff', [0, v-1/SIGNS.length, 1, v]);
 }
 function prop(type, x, z, ry = 0) { W.props.push({ type, x, z, ry, y: .15, r: PROPS[type].r, down: 0 }); }
 function ramp(x, z, dir, len, wid, h) {
@@ -207,6 +207,13 @@ function buildBlock(i, j) {
     const cols = ['#39424d', '#2f3741', '#46505c'];
     for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { const r = Math.hypot(a, b); if (r > 3.3) continue; const h = 58-r*13+rr(-5, 5); plain.cyl(cx+a*3.4+(b&1)*1.7, 0, cz+b*3, 2, 1.9, h, pick(cols), 6).cyl(cx+a*3.4+(b&1)*1.7, h, cz+b*3, 1.9, 1.5, .4, '#f4fafc', 6); }
     solid(cx+.8, cz, 24, 22, 45); W.spots.push([cx+18, cz+18]);
+  } else if (t === 'G') { // your garage: the door is on the north side, like the respray's
+    tower('metal', cx, cz+8, 36, 20, 8, '#5c7a70'); sign(12, cx, 5.8, cz-2, 20, 2); for (const q of [-9, 0, 9]) plain.box(cx+q, .15, cz-2.1, 7, 4.2, .3, q ? '#39424d' : '#10151a'); W.places.garage.push([cx, cz-9]);
+  } else if (t === 'K') { // open lot with bunting, and stock you could simply take
+    tower('siding', cx+12, cz+12, 12, 10, 4.5, '#e0b14e'); sign(13, cx+12, 4.9, cz+7, 12, 2); W.places.lot.push([cx+12, cz+3]);
+    for (let k = 0; k < 4; k++) { const s = ['firstcar', 'mule', 'smug', 'schoolrun'][k]; W.parking.push([cx-15+k*6, cz-12, 0, s]); plain.box(cx-15+k*6, 4.4, cz-18, .9, .5, .05, ['#d9542b', '#f2d04a', '#2fa7b8', '#f4fafc'][k]); } plain.box(cx-6, 5, cz-18, 24, .05, .05, '#39424d').cyl(cx-18, .1, cz-18, .1, .08, 5, '#39424d', 5).cyl(cx+6, .1, cz-18, .1, .08, 5, '#39424d', 5);
+  } else if (t === 'V') { // glass showroom
+    tower('office', cx, cz+9, 34, 18, 12, '#c9d6dc'); sign(14, cx, 8, cz, 24, 2); W.places.showroom.push([cx, cz-5]); for (const [q, s] of [[-13, 'trustfund'], [13, 'divorce']]) { plain.cyl(cx+q, .1, cz-8, 3.6, 3.4, .12, '#f4fafc', 10); W.parking.push([cx+q, cz-8, Math.PI+q*.05, s]); }
   } else {
     const [st, c, s, nm] = { C: ['brick', '#5f7fb0', 8, 'station'], X: ['office', '#e0d6d0', 9, 'clinic'], S: ['metal', '#2fa7b8', 10, 'respray'] }[t];
     if (t === 'S') {
@@ -236,7 +243,7 @@ export function buildWorld(scene) {
   W.range = new THREE.Mesh(ranges.geo(), new THREE.MeshBasicMaterial({ color: '#56677a', fog: false })); W.range.frustumCulled = false; scene.add(W.range);
   const bm = new THREE.Mesh(base.geo(), vmat); bm.receiveShadow = true; scene.add(bm);
 
-  signMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, map: canvasTex(768, 1536, (g, w, h) => {
+  signMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, map: canvasTex(768, SIGNS.length*128, (g, w, h) => {
     SIGNS.forEach((s, i) => { const y = i*128; g.fillStyle = '#0e1218'; g.fillRect(0, y, w, 128); g.strokeStyle = SCOL[i]; g.lineWidth = 7; g.strokeRect(10, y+10, w-20, 108); g.fillStyle = SCOL[i]; g.shadowColor = SCOL[i]; g.shadowBlur = 16; g.font = '900 68px "Arial Black", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, w/2, y+68, w-60); g.shadowBlur = 0; });
   }, false) });
   W.wallMats = []; const wm = {}; for (const s of ['office', 'brick', 'metal', 'siding']) W.wallMats.push(wm[s] = wallMat(s));

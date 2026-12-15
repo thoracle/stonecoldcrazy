@@ -9,8 +9,8 @@
 <meta property="og:description" content="Run, drive, shoot. Keep your cool while the heat rises.">
 <meta name="theme-color" content="#12181f">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 1 30 9v14L16 31 2 23V9z' fill='%2328323c'/><path d='M16 7l8 5v9l-8 5-8-5v-9z' fill='%23ff6a3d'/></svg>">
-<link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<link rel="stylesheet" href="style.css?v=1.0.1">
+<script type="importmap">{"imports": {"three": "./vendor/three.module.js", "./js/world.js": "./js/world.js?v=1.0.1", "./js/models.js": "./js/models.js?v=1.0.1", "./js/game.js": "./js/game.js?v=1.0.1", "./js/fx.js": "./js/fx.js?v=1.0.1", "./js/audio.js": "./js/audio.js?v=1.0.1"}}</script>
 </head>
 <body class="menu">
 <canvas id="view"></canvas>
@@ -62,13 +62,13 @@
   <p>Lose the heat by staying out of sight, or pay $150 at Snowjob Respray (the teal S on your map). Job phones are the orange dots.</p>
   <button class="back">Back</button></section>
 <section class="panel" id="scores" hidden><h2>High scores</h2><ol id="board"></ol><button class="back">Back</button></section>
-<section class="panel" id="paused" hidden><h2>Paused</h2><button id="resume">Resume</button><button data-panel="settings">Settings</button><button data-panel="controls">Controls</button><button id="quit">Main menu</button></section>
+<section class="panel" id="paused" hidden><h2>Paused</h2><button id="resume">Resume</button><button data-panel="settings">Settings</button><button data-panel="controls">Controls</button><button id="restart">Restart</button><button id="quit">Main menu</button></section>
 <section class="panel" id="over" hidden><h2 id="overtitle"></h2><p id="overstats"></p>
   <form id="scoreform"><label>Name <input id="initials" maxlength="12" autocomplete="off" placeholder="COLE"></label><button>Save score</button></form>
-  <button id="again">Back on the street</button></section>
+  <button id="again">Back on the street</button><button id="tomenu">Main menu</button></section>
 
 <div id="rotate"><b>Turn your phone sideways</b><span>Basalt Bay is a landscape kind of town.</span></div>
 <noscript>Stone Cold Crazy needs JavaScript and WebGL.</noscript>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=1.0.1"></script>
 </body>
 </html>

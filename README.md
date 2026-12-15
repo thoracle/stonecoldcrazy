@@ -42,7 +42,7 @@ The leaderboard trusts the scores that browsers send, so treat it as a bit of fu
 
 ## What's new
 
-Add releases to the top of `changelog.json`, with `new` and `fixed` lists. The main menu shows them and marks unread ones.
+Add releases to the top of `changelog.json`, with `new` and `fixed` lists. The main menu shows them and marks unread ones. Change the `?v=` numbers in `index.html` to the same version, so browsers never mix old and new files. A test checks this.
 
 ## Layout
 

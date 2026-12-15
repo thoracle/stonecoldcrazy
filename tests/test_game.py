@@ -1,6 +1,7 @@
 """Plays the real game in headless Chromium. Run: pytest tests/"""
 import json
 import logging
+import re
 import sys
 import threading
 from pathlib import Path
@@ -174,3 +175,98 @@ def test_server_api_rejects_junk_and_hides_files(tmp_path):
     assert c.get("/api/scores").json == [{"name": "COLE", "score": 5}]
     for path in ("/server.py", "/.git/config", "/scores.db", "/js/../server.py"):
         assert c.get(path).status_code == 404
+
+
+# ---------------------------------------------------------------- edge cases
+LOOP = "const { G, W, input } = SCC, f = (n, c = () => {}) => { for (let i = 0; i < n; i++) { G.state = 'play'; G.me.hp = 100; c(i); SCC.frame(1/30); } };"
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_fuzz_never_reaches_an_impossible_state(page, seed):
+    bad = page.evaluate("""seed => { let s = seed*7919+1; Math.random = () => { s = (s*1664525+1013904223) >>> 0; return s/4294967296; };
+      const { G, W, input } = SCC, R = Math.random, T = ['mule', 'shiv', 'breadbox', 'hauler', 'plow', 'cruiser', 'tacvan', 'apc', 'tank'], bad = [];
+      for (let i = 0; i < 2400; i++) { G.state = 'play';
+        if (i%400 === 0) { const c = W.colliders[Math.floor(R()*W.colliders.length)]; if (G.me.car) { G.me.car.driver = null; G.me.car = null; } G.me.x = c.x0-3; G.me.z = c.z0-3; SCC.newCar(T[Math.floor(R()*9)], c.x0-3, c.z0-5.5, R()*6); SCC.give('rocket', 9); SCC.give('smg', 300); if (R() < .5) SCC.crime(R()*700); }
+        if (i%20 === 0) { input.f = Math.floor(R()*3)-.6; input.s = Math.floor(R()*3)-1; input.jump = R() < .2; input.fire = R() < .4; input.fireP = true; if (R() < .15) input.use = true; if (R() < .2) SCC.selectWeapon(1); G.cam.yaw += R()*2-1; }
+        if (G.me.hp < 50 && R() < .9) G.me.hp = 100; SCC.frame(i%97 === 0 ? .1 : 1/30);
+        for (const o of [...G.cars, ...G.peds]) { if (![o.x, o.y, o.z, o.vx, o.vz, o.h].every(Number.isFinite)) bad.push('nan'); if (Math.abs(o.x) > 893 || Math.abs(o.z) > 893 || o.y < -.5 || o.y > 40) bad.push('off map'); if (!o.dead && W.colliders.some(c => o.y < c.h && o.x > c.x0+.3 && o.x < c.x1-.3 && o.z > c.z0+.3 && o.z < c.z1-.3)) bad.push('in wall '+(o.type || o.kind)); }
+        const p = G.camera.position; if (W.colliders.some(c => p.y < c.h && p.x > c.x0+.05 && p.x < c.x1-.05 && p.z > c.z0+.05 && p.z < c.z1-.05)) bad.push('camera in wall');
+        if (G.me.car && (G.me.car.gone || G.me.car.wreck)) bad.push('ghost car'); if (G.me.dead && G.me.deadT > 1) SCC.respawn(); }
+      return bad; }""", seed)
+    assert bad == []
+
+
+def test_getting_out_beside_any_wall(page):
+    r = page.evaluate("() => {" + LOOP + """ let n = 0, bad = 0; for (const c of W.colliders.filter((_, i) => i%23 === 0)) for (const h of [0, Math.PI]) {
+      const v = SCC.newCar('mule', c.x1+1.15, (c.z0+c.z1)/2, h), m = G.me; m.car = v; v.driver = 'me'; f(2); input.use = true; f(4); n++;
+      if (m.car || W.colliders.some(q => m.x > q.x0 && m.x < q.x1 && m.z > q.z0 && m.z < q.z1) || Math.abs((m.x-v.x)*Math.sin(v.h)+(m.z-v.z)*Math.cos(v.h)) < v.s.len/2-.05 && Math.abs((m.x-v.x)*Math.cos(v.h)-(m.z-v.z)*Math.sin(v.h)) < v.s.wid/2-.05) bad++;
+      m.car = null; v.gone = true; G.scene.remove(v.m.root); G.cars = G.cars.filter(q => q !== v); } return [n, bad]; }""")
+    assert r[0] > 100 and r[1] == 0
+
+
+def test_boxed_in_player_climbs_out_of_the_roof(page):
+    r = page.evaluate("() => {" + LOOP + """ const x = -310, z = -248, v = SCC.newCar('mule', x, z, 0); for (const s of [-1, 1]) SCC.newCar('apc', x+s*2.45, z, 0).parked = true; for (const s of [-1, 1]) SCC.newCar('apc', x, z+s*4.1, Math.PI/2).parked = true;
+      G.me.car = v; v.driver = 'me'; input.use = true; f(2); const up = G.me.y; f(60, () => { input.f = 1; }); return [up, !!G.me.car, Number.isFinite(G.me.x)]; }""")
+    assert r[0] > 1 and r[1:] == [False, True]
+
+
+def test_restart_gives_an_identical_clean_start(page):
+    runs = page.evaluate("() => {" + LOOP + """ const out = []; for (let k = 0; k < 6; k++) { SCC.crime(700); SCC.give('rocket', 5); SCC.selectWeapon(0, 5); G.cash = 9999;
+      f(90, i => { input.fire = input.fireP = i%30 === 0; input.f = 1; if (i === 10) input.use = true; }); SCC.restart(); SCC.render();
+      out.push([G.cars.length, G.peds.length, G.shots.length, G.level, G.cash, G.mayhem, G.me.w, !!G.heli, !!G.contract, G.me.x, G.me.z, G.scene.children.length].join()); } return out; }""")
+    assert len(set(runs)) == 1
+
+
+def test_respawn_drops_live_ordnance(page):
+    assert page.evaluate("() => {" + LOOP + " SCC.give('grenade', 9); SCC.selectWeapon(0, 4); f(50, () => { input.fire = input.fireP = true; }); const n = G.shots.length; SCC.respawn(); return [n > 0, G.shots.length, G.hurtT]; }") == [True, 0, 0]
+
+
+def test_graphics_memory_levels_off(page):
+    r = page.evaluate("() => {" + LOOP + " const go = () => { for (let k = 0; k < 10; k++) { for (const t of ['cash', 'health', 'smg']) SCC.drop(t, G.me.x+3, G.me.z, 1); SCC.crime(700); f(12); SCC.explode(G.me.x+12, 0, G.me.z, 8, 400, G.me); f(8); SCC.render(); SCC.respawn(); } return SCC.info.memory.geometries; }; go(); go(); const a = go(); go(); return [a, go()]; }")
+    assert r[1] - r[0] < 25
+
+
+def test_menu_buttons_restart_quit_continue_and_over(page):
+    page.evaluate("SCC.G.cash = 5000; SCC.G.mayhem = 77; SCC.pause()")
+    page.click("#quit")
+    assert page.inner_text("#play") == "Continue"
+    page.click("#play")
+    assert page.evaluate("[SCC.G.state, SCC.G.cash]") == ["play", 5000]
+    page.evaluate("SCC.pause()")
+    page.click("#restart")
+    assert page.evaluate("[SCC.G.state, SCC.G.cash, SCC.G.mayhem, SCC.G.best]") == ["play", 200, 0, 77]
+    page.evaluate("SCC.G.me.safe = 0; SCC.explode(SCC.G.me.x, 0, SCC.G.me.z, 8, 900, null)")
+    page.click("#tomenu", timeout=8000)
+    page.click("#play")
+    assert page.evaluate("[SCC.G.state, SCC.G.me.dead, SCC.G.me.hp]") == ["play", False, 100]
+
+
+@pytest.mark.parametrize("key,value", [("settings", '"x"'), ("settings", '{"sound":"abc","gfx":9,"sens":null}'), ("settings", "{bad"), ("scores", '{"a":1}'), ("scores", "[null,5]"), ("best", '"lol"')])
+def test_damaged_saves_do_not_break_the_game(browser, base, key, value):
+    p = open_game(browser, base)
+    p.route("**/api/scores", lambda r: r.fulfill(status=404, body=""))
+    p.evaluate("([k, v]) => localStorage.setItem('scc.'+k, v)", [key, value])
+    p.reload()
+    p.wait_for_function("window.SCC")
+    p.click("#menu [data-panel=scores]")
+    p.wait_for_function("document.getElementById('board').textContent.includes('No scores')")
+    p.click("#scores .back")
+    p.click("#play")
+    assert p.evaluate("SCC.frame(.03); Number.isFinite(SCC.G.best)")
+    assert [e for e in p.errors if "404" not in e] == []
+    p.context.close()
+
+
+def test_survives_losing_the_graphics_context(page):
+    r = page.evaluate("async () => {" + LOOP + """ const cv = SCC.renderer.domElement, gl = SCC.renderer.getContext(), x = gl.getExtension('WEBGL_lose_context');
+      const ev = n => new Promise((ok, no) => { cv.addEventListener(n, () => setTimeout(ok, 0), { once: true }); setTimeout(() => no(new Error('no '+n)), 10000); });
+      f(3); SCC.render(); const before = SCC.info.render.calls; let w = ev('webglcontextlost'); x.loseContext(); await w; f(3); SCC.render();
+      w = ev('webglcontextrestored'); x.restoreContext(); await w; f(3); SCC.render(); return [gl.isContextLost(), before, SCC.info.render.calls, gl.getError()]; }""")
+    assert r[0] is False and r[1] > 50 and r[2] > 50 and r[3] == 0
+
+
+def test_file_versions_match_the_changelog():
+    html = (ROOT / "index.html").read_text()
+    latest = json.loads((ROOT / "changelog.json").read_text())[0]["version"]
+    versions = re.findall(r"\?v=([\d.]+)", html)
+    assert len(versions) == 7 and set(versions) == {latest}

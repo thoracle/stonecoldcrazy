@@ -218,7 +218,9 @@ export function makeVehicle(type, color) {
   return out;
 }
 
-export function makeHeli() {
+let heli;
+export function makeHeli() { return heli ||= buildHeli(); } // only one ever flies at a time
+function buildHeli() {
   const b = new Builder();
   b.box(0, 0, .5, 1.7, 1.5, 3, '#e6eef2', { tx: .7, tz: .7, bottom: true }).box(0, .35, 1.6, 1.4, .8, 1.2, GLASS, { tx: .7, tz: .5, sz: -.2, bottom: true })
    .box(0, .7, -2.6, .4, .45, 4, '#aebdc6', { bottom: true }).box(0, .9, -4.4, .12, 1.3, .7, '#3fb6c9').box(0, 1.5, .2, .25, .4, .25, DARK);
@@ -242,6 +244,7 @@ export const PROPS = {
   snowman: { r: .6, hard: .15, h: 1.8, geo: () => new Builder().cyl(0, 0, 0, .55, .45, .8, '#f4fafc', 7).cyl(0, .75, 0, .4, .32, .55, '#f4fafc', 7).cyl(0, 1.28, 0, .27, .2, .38, '#f4fafc', 7).box(0, 1.42, .3, .07, .07, .3, '#e8772e').box(0, 1.64, 0, .5, .05, .5, DARK).box(0, 1.66, 0, .32, .3, .32, DARK).geo() },
 };
 
+const pickGeo = {}, ringGeo = new THREE.TorusGeometry(.75, .04, 4, 6), ringMats = {};
 export function makePickup(kind) {
   const b = new Builder();
   if (kind === 'health') b.box(0, -.1, 0, .7, .24, .24, '#ff5a4a', { bottom: true }).box(0, -.33, 0, .24, .7, .24, '#ff5a4a', { bottom: true });
@@ -249,9 +252,9 @@ export function makePickup(kind) {
   else if (kind === 'cash') b.box(0, -.12, 0, .5, .16, .28, '#7fc98a', { bottom: true }).box(0, -.125, 0, .12, .18, .29, '#f4f0e4', { bottom: true });
   const root = new THREE.Group();
   if (gunGeos[kind]) { const m = new THREE.Mesh(gunGeos[kind], vmat); m.position.set(0, .95, -.2); m.scale.setScalar(1.5); root.add(m); }
-  else root.add(new THREE.Mesh(b.geo(), vmat));
+  else root.add(new THREE.Mesh(pickGeo[kind] ||= b.geo(), vmat));
   if (kind !== 'cash') {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(.75, .04, 4, 6), new THREE.MeshBasicMaterial({ color: kind === 'health' ? '#ff8a70' : kind === 'armor' ? '#7fe4ff' : '#ffc45a' }));
+    const ring = new THREE.Mesh(ringGeo, ringMats[kind] ||= new THREE.MeshBasicMaterial({ color: kind === 'health' ? '#ff8a70' : kind === 'armor' ? '#7fe4ff' : '#ffc45a' }));
     ring.rotation.x = Math.PI/2; ring.position.y = -.5; root.add(ring);
   }
   return root;

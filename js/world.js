@@ -62,6 +62,12 @@ export function pushOut(p, r, y = 0) {
   if (p.z > L) { p.z = L; hitN.x = 0; hitN.z = -1; hit = hitN; } if (p.z < -L) { p.z = -L; hitN.x = 0; hitN.z = 1; hit = hitN; }
   return hit;
 }
+// True if a circle overlaps a wall or the map edge (with a little slack)
+export function overlaps(x, z, r, y = 0) {
+  const L = LIM-r-.9; if (Math.abs(x) > L || Math.abs(z) > L) return true; const q = r-.05;
+  for (const c of grid.get(key(Math.floor(x/CELL), Math.floor(z/CELL))) || []) if (y <= c.h && (x-Math.max(c.x0, Math.min(x, c.x1)))**2+(z-Math.max(c.z0, Math.min(z, c.z1)))**2 < q*q) return true;
+  return false;
+}
 export function groundY(x, z) {
   if (blockType(x, z) === 'R') for (const r of W.ramps) {
     const dx = x-r.x, dz = z-r.z, f = dx*r.sx+dz*r.sz, s = dx*r.sz-dz*r.sx;
@@ -300,6 +306,8 @@ export function knock(p, vx, vz) {
   const s = Math.hypot(vx, vz) || 1; Object.assign(p, { down: .01, ax: vz/s, az: -vx/s, vx: vx*.8, vz: vz*.8, vy: Math.min(7, s*.3), hx: p.x, hz: p.z, hr: p.ry, t: 0 }); flying.add(p);
   if (p.type === 'lamp') lampLit(p, false);
 }
+function restoreProp(p) { Object.assign(p, { x: p.hx, z: p.hz, y: .15, down: 0, ry: p.hr }); flying.delete(p); if (p.type === 'lamp') lampLit(p, true); setProp(p); }
+export function resetProps() { for (const p of [...flying]) restoreProp(p); }
 // day/night keyframes: [time, horizon, zenith, sun colour, sun power, ambient, night]
 const KEYS = [[0, '#12203a', '#050a1c', '#7fa8e0', .9, 1.15, 1], [.2, '#1c2c4a', '#0a1430', '#7fa8e0', .9, 1.15, 1], [.28, '#e89a78', '#3c5688', '#ffc09a', 1.7, 1.5, .35], [.4, '#bcd9e6', '#4e8fc0', '#fff2dc', 2.6, 2, 0], [.62, '#c4dbe4', '#5590bd', '#fff0d8', 2.6, 2, 0], [.74, '#f0935e', '#4a4a86', '#ffa86a', 2.2, 1.6, .35], [.82, '#8a4a6a', '#1b2350', '#c890c0', 1.1, 1.3, .85], [.9, '#12203a', '#050a1c', '#7fa8e0', .9, 1.15, 1], [1, '#12203a', '#050a1c', '#7fa8e0', .9, 1.15, 1]];
 const ca = new THREE.Color(), cb = new THREE.Color();
@@ -322,8 +330,7 @@ export function updateWorld(dt, cam, focus, scene, clock) {
     p.t += dt; p.vy -= 18*dt; p.x += p.vx*dt; p.z += p.vz*dt; p.y = Math.max(.15, p.y+p.vy*dt); if (p.y <= .16) { p.vx *= .9; p.vz *= .9; p.vy = 0; }
     p.down = Math.min(1.5, p.down+dt*5);
     if (p.t > 45 && Math.hypot(p.hx-focus.x, p.hz-focus.z) > 130) { // council crews put it back once you have left
-      Object.assign(p, { x: p.hx, z: p.hz, y: .15, down: 0, ry: p.hr }); flying.delete(p);
-      if (p.type === 'lamp') lampLit(p, true);
+      restoreProp(p);
     }
     if (p.t < 3 || !p.down) setProp(p);
   }

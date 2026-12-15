@@ -1,7 +1,7 @@
 // Stone Cold Crazy: simulation. Player, traffic, crowds, law, gangs, heat, contracts.
 import * as THREE from 'three';
 import { VEH, makeVehicle, makePed, posePed, setGun, charMat, makeHeli, makePickup, PROPS } from './models.js';
-import { W, N, P, H, road, blockC, blockType, district, pushOut, groundY, rayWorld, los, propsNear, knock } from './world.js';
+import { W, N, P, H, road, blockC, blockType, district, overlaps, resetProps, pushOut, groundY, rayWorld, los, propsNear, knock } from './world.js';
 import { puff, tracer, flashAt, boomFx, shake } from './fx.js';
 import { play, engine, siren, audio } from './audio.js';
 
@@ -101,6 +101,15 @@ function move(c, dt) {
   for (const q of [hl, -hl]) {
     const p = { x: c.x+sn*q, z: c.z+cs*q }, a = p.x, b = p.z, n = pushOut(p, rad, c.y);
     if (n) { const nx = n.x, nz = n.z; c.x += p.x-a; c.z += p.z-b; const vn = c.vx*nx+c.vz*nz; if (vn < 0) { c.vx -= nx*vn*1.35; c.vz -= nz*vn*1.35; c.vx *= .97; c.vz *= .97; c.spin += cl((nx*cs-nz*sn)*Math.sign(q)*-vn*.12, -2, 2); crash(c, -vn); } }
+  }
+  // wedged between two walls: go back to the last pose that fitted
+  const fits = (x, z, h) => !overlaps(x+Math.sin(h)*hl, z+Math.cos(h)*hl, rad, c.y) && !overlaps(x-Math.sin(h)*hl, z-Math.cos(h)*hl, rad, c.y);
+  if (fits(c.x, c.z, c.h)) c.ok = [c.x, c.z, c.h];
+  else {
+    if (!c.ok || Math.hypot(c.ok[0]-c.x, c.ok[1]-c.z) > 4) { // never had a good pose, or was thrown far from it: take the nearest gap
+      c.ok = null; for (let r = .5; r < 26 && !c.ok; r += .75) for (let k = 0; k < 16 && !c.ok; k++) { const x = c.x+Math.sin(k*.3927)*r, z = c.z+Math.cos(k*.3927)*r; for (const h of [c.h, 0, Math.PI/2]) if (fits(x, z, h)) { c.ok = [x, z, h]; break; } }
+    }
+    if (c.ok) { [c.x, c.z, c.h] = c.ok; c.vx *= .3; c.vz *= .3; c.spin = 0; }
   }
   const sp = Math.hypot(c.vx, c.vz);
   propsNear(c.x, c.z, c.s.len*.45, p => {
@@ -204,13 +213,26 @@ function updatePickups(dt) {
 }
 
 /* --------------------------------------------------------------- player */
+// Somewhere clear to stand next to a vehicle: preferred door first, then the other, then the ends.
+function doorSpot(c, side = 1, r = .4) {
+  const s = Math.sin(c.h), k = Math.cos(c.h), w = c.s.wid/2+r+.15, l = c.s.len/2+r+.15;
+  const spots = []; for (const f of [.3, -1.2, 1.5]) spots.push([side*w, f], [-side*w, f]); spots.push([0, -l], [0, l], [side*.7, -l], [-side*.7, l]);
+  for (const [a, f] of spots) {
+    const x = c.x+k*a+s*f, z = c.z-s*a+k*f, dx = x-c.x, dz = z-c.z, d = Math.hypot(dx, dz);
+    if (overlaps(x, z, r, c.y) || rayWorld(c.x, c.y+.8, c.z, dx/d, 0, dz/d, d) < d) continue;
+    if (G.cars.some(o => { if (o === c || o.gone || Math.abs(o.y-c.y) > 1.5) return false; const ex = x-o.x, ez = z-o.z, os = Math.sin(o.h), ok = Math.cos(o.h); return Math.abs(ex*os+ez*ok) < o.s.len/2+r && Math.abs(ex*ok-ez*os) < o.s.wid/2+r; })) continue;
+    return { x, z };
+  }
+  return null;
+}
 function exitCar(force) {
   const c = me.car; if (!c) return; if (!force && Math.abs(speed(c)) > 14) { me.hp = Math.max(1, me.hp-Math.abs(speed(c))*.6); me.down = .6; }
-  const q = { x: c.x+Math.cos(c.h)*(c.s.wid/2+.7), z: c.z-Math.sin(c.h)*(c.s.wid/2+.7) }; pushOut(q, .4); Object.assign(me, { x: q.x, z: q.z, y: Math.max(c.y, groundY(q.x, q.z)), vx: c.vx*.4, vz: c.vz*.4, vy: 0, car: null }); if (c.driver === 'me') c.driver = null; c.idle = 0; me.m.root.visible = true; play('door'); engine(false, 0);
+  let q = doorSpot(c), roof = 0; if (!q) { q = { x: c.x, z: c.z }; roof = c.s.h+.1; } // completely boxed in: climb out through the roof
+  me.onRoof = roof ? c : null; Object.assign(me, { x: q.x, z: q.z, y: roof ? c.y+roof : Math.max(c.y, groundY(q.x, q.z)), vx: roof ? 0 : c.vx*.4, vz: roof ? 0 : c.vz*.4, vy: 0, car: null }); if (c.driver === 'me') c.driver = null; c.idle = 0; me.m.root.visible = true; play('door'); engine(false, 0);
 }
 function enterCar(c) {
-  if (c.driver === 'civ') { const p = newPed('civ'+Math.floor(R(12)), c.x+Math.cos(c.h)*2, c.z-Math.sin(c.h)*2, 'flee'); p.t = 10; p.from = me; crime(9); mayhem(50); } else if (c.driver) { const k = c.unit || 'cop'; const p = newPed(k, c.x+Math.cos(c.h)*2.2, c.z-Math.sin(c.h)*2.2, 'hunt'); p.angry = true; crime(c.s.law ? 20 : 4); mayhem(120); } else if (c.s.law) crime(12);
-  c.driver = 'me'; c.crew = 0; me.car = c; me.m.root.visible = false; me.busted = 0; play('door'); say(c.s.name.toUpperCase()); if (G.contract?.kind === 'steal' && c === G.contract.car) { G.contract.got = true; Object.assign(G.contract, G.contract.to); say('GET IT TO THE DROP', false, 'HOT PLATES'); }
+  if (c.driver === 'civ') { const q = doorSpot(c, -1) || me, p = newPed('civ'+Math.floor(R(12)), q.x, q.z, 'flee'); p.t = 10; p.from = me; crime(9); mayhem(50); } else if (c.driver) { const k = c.unit || 'cop'; const q = doorSpot(c, -1) || me, p = newPed(k, q.x, q.z, 'hunt'); p.angry = true; crime(c.s.law ? 20 : 4); mayhem(120); } else if (c.s.law) crime(12);
+  c.driver = 'me'; c.crew = 0; me.car = c; me.onRoof = null; me.m.root.visible = false; me.busted = 0; play('door'); say(c.s.name.toUpperCase()); if (G.contract?.kind === 'steal' && c === G.contract.car && !G.contract.got) { G.contract.got = true; Object.assign(G.contract, far(120, 280)); say('GET IT TO THE DROP', false, 'HOT PLATES'); }
 }
 function use() {
   if (me.car) return exitCar(); if (!G.contract) for (const s of G.phones) if (dist(s, me) < 2.6) return startContract();
@@ -229,7 +251,7 @@ function updateMe(dt) {
     engine(false, 0); idleCam = 0; if (me.down > 0) { me.down -= dt; me.vx *= .95; me.vz *= .95; } else {
       const y = G.cam.yaw, sn = Math.sin(y), cs = Math.cos(y); let dx = sn*fwd-cs*str, dz = cs*fwd+sn*str; const l = Math.hypot(dx, dz), sp = input.aim ? 3 : input.sprint ? 9 : 5.6; if (l > 1) { dx /= l; dz /= l; }
       const k = Math.min(1, dt*(me.y > groundY(me.x, me.z)+.1 ? 2 : 11)); me.vx += (dx*sp-me.vx)*k; me.vz += (dz*sp-me.vz)*k; const face = input.aim || me.aimT > 0 ? y : l > .1 ? Math.atan2(dx, dz) : me.h; me.h += wrap(face-me.h)*Math.min(1, dt*12);
-      if (input.jump && me.y <= groundY(me.x, me.z)+.02) { me.vy = 7; me.y += .03; }
+      if (input.jump && (me.onRoof ? me.vy <= 0 && me.y <= me.onRoof.y+me.onRoof.s.h+.02 : me.y <= groundY(me.x, me.z)+.02)) { me.vy = 7; me.y += .03; }
     }
     walkBody(me, dt); const moving = Math.hypot(me.vx, me.vz); me.phase += moving*dt*1.9; posePed(me.m, me.phase, cl(moving/6, 0, 1.1), me.punch > 0 ? 1 : me.w && (input.aim || me.aimT > 0) ? (me.w > 2 ? 2 : 1) : 0); me.m.body.rotation.x = me.down > 0 ? -1.4 : moving > 7 ? .14 : 0;
     me.m.root.position.set(me.x, me.y+(me.down > 0 ? .3 : 0), me.z); me.m.root.rotation.y = me.h;
@@ -239,13 +261,15 @@ function updateMe(dt) {
 // Keep people outside vehicles. Fast cars are left to pedHits, which knocks them flying.
 function carsBlock(p) {
   for (const c of G.cars) {
+    if (p.onRoof === c) continue;
     const dx = p.x-c.x, dz = p.z-c.z; if (dx*dx+dz*dz > 25 || Math.abs(c.y-p.y) > 1.5 || c.vx*c.vx+c.vz*c.vz > 16) continue;
     const s = Math.sin(c.h), k = Math.cos(c.h), f = dx*s+dz*k, l = dx*k-dz*s, of = c.s.len/2+p.r-Math.abs(f), ol = c.s.wid/2+p.r-Math.abs(l); if (of <= 0 || ol <= 0) continue;
     if (ol < of) { const q = Math.sign(l || 1)*ol; p.x += k*q; p.z -= s*q; } else { const q = Math.sign(f || 1)*of; p.x += s*q; p.z += k*q; }
   }
 }
 function walkBody(p, dt) {
-  const nx = p.x+p.vx*dt, nz = p.z+p.vz*dt; if (groundY(nx, nz) <= p.y+.65) { p.x = nx; p.z = nz; } carsBlock(p); p.wall = pushOut(p, p.r, p.y); const g = groundY(p.x, p.z); if (p.y > g+.02 || p.vy > 0) { p.vy -= 20*dt; p.y += p.vy*dt; if (p.y <= g) { p.y = g; p.vy = 0; } } else p.y = g;
+  const nx = p.x+p.vx*dt, nz = p.z+p.vz*dt; if (groundY(nx, nz) <= p.y+.65) { p.x = nx; p.z = nz; } carsBlock(p); p.wall = pushOut(p, p.r, p.y); let g = groundY(p.x, p.z);
+  if (p.onRoof) { const c = p.onRoof, dx = p.x-c.x, dz = p.z-c.z, s = Math.sin(c.h), k = Math.cos(c.h); if (c.gone || Math.abs(dx*s+dz*k) > c.s.len/2+p.r || Math.abs(dx*k-dz*s) > c.s.wid/2+p.r) p.onRoof = null; else g = c.y+c.s.h; } if (p.y > g+.02 || p.vy > 0) { p.vy -= 20*dt; p.y += p.vy*dt; if (p.y <= g) { p.y = g; p.vy = 0; } } else p.y = g;
 }
 
 /* ------------------------------------------------------------------ AI */
@@ -303,7 +327,7 @@ function blocked(c) {
   for (const o of G.cars) if (o !== c && chk(o, o.s.len*.45)) return true; for (const p of G.peds) if (!p.dead && !(p === me && me.car) && chk(p, .4)) return true; return false;
 }
 function unstick(c, dt) { const v = Math.hypot(c.vx, c.vz); if (c.rev > 0) { c.rev -= dt; drive(c, -1, c.side || 1, false, dt); return true; } if (v < 1.2) { c.stuck += dt; if (c.stuck > 1.4) { c.stuck = 0; c.rev = 1.1; c.side = pick([-1, 1]); c.e = null; c.nd = undefined; c.fails = (c.fails || 0)+1; } } else c.stuck = 0; return false; }
-function unload(c, n) { for (let i = 0; i < n && c.crew > 0; i++) { c.crew--; const s = i%2 ? 1 : -1, q = { x: c.x+Math.cos(c.h)*s*(c.s.wid/2+.8), z: c.z-Math.sin(c.h)*s*(c.s.wid/2+.8)-i*.3 }; pushOut(q, .4); newPed(c.unit, q.x, q.z, 'hunt').cd = R(1.2, .6); } if (c.crew <= 0 && c.type !== 'tank') c.driver = null; play('door', vol(c)); }
+function unload(c, n) { for (let i = 0; i < n && c.crew > 0; i++) { c.crew--; const q = doorSpot(c, i%2 ? 1 : -1); if (!q) { c.crew++; break; } newPed(c.unit, q.x, q.z, 'hunt').cd = R(1.2, .6); } if (c.crew <= 0 && c.type !== 'tank') c.driver = null; play('door', vol(c)); }
 function updateCar(c, dt) {
   const d = dist(c, me), m = c.m; if (c !== me.car && d > (c.driver ? 190 : 210) && !(G.contract?.car === c)) return removeCar(c);
   if (c.wreck) { c.t += dt; drive(c, 0, 0, true, dt); if (R() < dt*6 && c.t < 12) puff(c.x, c.y+1, c.z, { n: 1, color: '#2b2d33', sp: .5, up: 2, size: .5, life: 1.5, g: -1, grow: .8 }); if (c.t > 25 && d > 30) return removeCar(c); }
@@ -369,7 +393,7 @@ function far(min, max) { for (let t = 0; t < 60; t++) { const i = Math.floor(R(N
 let lastKind = '';
 function startContract() {
   const kind = pick(['steal', 'courier', 'gang', 'heat'].filter(k => k !== lastKind)), pay = 400+G.done*150; lastKind = kind; let c;
-  if (kind === 'steal') { const a = far(90, 190), car = newCar(pick(['shiv', 'plow', 'hauler']), a.x+3.3, a.z, 0, { color: '#ff7fb0' }); car.parked = true; c = { title: 'HOT PLATES', text: `Boost the pink ${car.s.name}`, car, x: a.x, z: a.z, to: far(100, 260), time: 150 }; }
+  if (kind === 'steal') { const a = far(90, 190), car = newCar(pick(['shiv', 'plow', 'hauler']), a.x+3.3, a.z, 0, { color: '#ff7fb0' }); car.parked = true; c = { title: 'HOT PLATES', text: `Boost the pink ${car.s.name}`, car, x: a.x, z: a.z, time: 150 }; }
   if (kind === 'courier') c = { title: 'COLD CALL', text: 'Hit every drop before time runs out', n: 4+Math.min(4, G.done), time: 48, ...far(80, 170) };
   if (kind === 'gang') { const a = far(80, 170), g = pick(['magpie', 'choir']), n = 5+Math.min(5, G.done); c = { title: 'BAD BLOOD', text: `Put ${n} ${g === 'magpie' ? 'Magpies' : 'Iron Choir'} on ice`, n, g, ...a, time: 150 }; me.weapons.pistol = Math.max(me.weapons.pistol || 0, 40); if (me.w === 0) selectWeapon(0, 1); }
   if (kind === 'heat') c = { title: 'HEAT STROKE', text: 'Reach RUNNING WARM, then lose the heat', stage: 0, time: 300, x: null };
@@ -387,14 +411,23 @@ function updateContract(dt) {
 /* ------------------------------------------------------------- lifecycle */
 function die(how) { if (me.dead) return; me.dead = true; me.deadT = 0; G.how = how; if (how === 'wasted') { if (me.car) exitCar(true); me.m.body.rotation.x = -1.5; me.m.root.position.set(me.x, me.y+.2, me.z); play('lose'); } else play('door'); engine(false, 0); G.run = { score: G.mayhem, level: G.level, wrecks: G.wrecks, how }; G.newBest = G.mayhem > G.best; if (G.newBest) G.best = G.mayhem; G.onEnd?.(); }
 export function respawn() {
-  const at = near(G.how === 'busted' ? W.places.station : W.places.clinic, me); if (me.car) exitCar(true); if (G.contract) G.contract = null; for (const p of G.peds) if (p !== me && p.u) removePed(p); for (const c of G.cars) if (c.driver === 'law' || c.driver === 'gang') removeCar(c); if (G.heli) { G.scene.remove(G.heli.m.root); G.heli = null; }
+  for (const s of G.shots) G.scene.remove(s.m); G.shots = []; G.hurtT = G.hitT = G.comboT = 0; G.lastHurt = -99; G.msgs.length = 0; shake.v = 0;
+  const at = G.how === 'restart' ? G.home : near(G.how === 'busted' ? W.places.station : W.places.clinic, me); if (me.car) exitCar(true); if (G.contract) G.contract = null; for (const p of G.peds) if (p !== me && p.u) removePed(p); for (const c of G.cars) if (c.driver === 'law' || c.driver === 'gang') removeCar(c); if (G.heli) { G.scene.remove(G.heli.m.root); G.heli = null; }
   G.cash = Math.floor(G.cash*(G.how === 'busted' ? .8 : .9)); if (G.how === 'busted') me.weapons = { fists: 1 }; spawnPlayer(at[0], at[1]); me.safe = G.clock+3; Object.assign(G, { heat: 0, level: 0, mayhem: 0, combo: 1, wrecks: 0, grudge: 0, warned: false }); selectWeapon(0, 0); G.cam.yaw = 0; G.cam.pitch = -.12;
 }
+// Brand new run: money, guns, jobs, traffic, street furniture and pickups all go back to the start.
+export function restart() {
+  G.how = 'restart'; respawn(); for (const c of G.cars) removeCar(c); for (const p of G.peds) if (p !== me) removePed(p); G.cars = []; G.peds = [me];
+  for (const p of G.pickups) if (p.fixed) p.off = 0; else G.scene.remove(p.m); G.pickups = G.pickups.filter(p => p.fixed); for (const p of W.parking) p.car = null; resetProps();
+  me.weapons = { fists: 1 }; Object.assign(G, { cash: 200, done: 0, snowmen: 0, sprayT: 0, heliT: 0, ds: '', dsT: 0 }); G.cam.yaw = 2.6; W.time = .77; starterCar();
+}
+export function starterCar() { newCar('shiv', G.home[0]+5, G.home[1]-3, Math.PI, { color: '#e0b14e' }).parked = true; }
 export function look(dx, dy) { G.cam.yaw = wrap(G.cam.yaw-dx); G.cam.pitch = cl(G.cam.pitch-dy, -1.1, .75); idleCam = 0; }
 let cdist = 6;
 export function updateCamera(dt) {
-  const cam = G.camera, d = camDir(), car = me.car, aim = input.aim && !car, want = car ? car.s.len*1.15+3.2+Math.hypot(car.vx, car.vz)*.05 : aim ? 2.5 : 4.8, hgt = car ? car.s.h+1 : 1.75, off = car ? 0 : aim ? .75 : .5; const ox = me.x-Math.cos(G.cam.yaw)*off, oz = me.z+Math.sin(G.cam.yaw)*off, oy = me.y+hgt, hit = cast(ox, oy, oz, -d.x, -d.y, -d.z, want+.5, car || me), f = (hit.kind === 'car' || hit.kind === 'world' ? hit.t : want+.5)-.5; cdist = f < cdist ? Math.max(.6, f) : cdist+(Math.min(f, want)-cdist)*Math.min(1, dt*5); cdist = Math.min(cdist, Math.max(.6, f));
-  const s = shake.v; cam.position.set(ox-d.x*cdist+R(s, -s)*.5, Math.max(.4, oy-d.y*cdist+R(s, -s)*.5), oz-d.z*cdist+R(s, -s)*.5); for (const c of G.cars) { // never sit inside a vehicle: hop over its roof instead
+  const cam = G.camera, d = camDir(), car = me.car, aim = input.aim && !car, want = car ? car.s.len*1.15+3.2+Math.hypot(car.vx, car.vz)*.05 : aim ? 2.5 : 4.8, hgt = car ? car.s.h+1 : 1.75, side = car ? 0 : aim ? .75 : .5, off = side && Math.max(0, Math.min(side, rayWorld(me.x, me.y+hgt, me.z, -Math.cos(G.cam.yaw), 0, Math.sin(G.cam.yaw), side+.4)-.4)); const ox = me.x-Math.cos(G.cam.yaw)*off, oz = me.z+Math.sin(G.cam.yaw)*off, oy = me.y+hgt, hit = cast(ox, oy, oz, -d.x, -d.y, -d.z, want+.5, car || me), f = (hit.kind === 'car' || hit.kind === 'world' ? hit.t : want+.5)-.5; cdist = f < cdist ? Math.max(.6, f) : cdist+(Math.min(f, want)-cdist)*Math.min(1, dt*5); cdist = Math.min(cdist, Math.max(.6, f));
+  const s = shake.v; cam.position.set(ox-d.x*cdist+R(s, -s)*.5, Math.max(.4, oy-d.y*cdist+R(s, -s)*.5), oz-d.z*cdist+R(s, -s)*.5);   pushOut(cam.position, .25, cam.position.y);
+  for (const c of G.cars) { // never sit inside a vehicle: hop over its roof instead
     if (c === car) continue; const dx = cam.position.x-c.x, dz = cam.position.z-c.z, sn = Math.sin(c.h), k = Math.cos(c.h); if (Math.abs(dx*sn+dz*k) < c.s.len/2+.4 && Math.abs(dx*k-dz*sn) < c.s.wid/2+.4 && cam.position.y < c.y+c.s.h+.7 && cam.position.y > c.y-.5) cam.position.y = c.y+c.s.h+.7;
   }
   cam.lookAt(cam.position.x+d.x, cam.position.y+d.y, cam.position.z+d.z); const fov = 64+(car ? Math.min(16, Math.hypot(car.vx, car.vz)*.4) : aim ? -14 : input.sprint ? 4 : 0); if (Math.abs(cam.fov-fov) > .1) { cam.fov += (fov-cam.fov)*Math.min(1, dt*6); cam.updateProjectionMatrix(); } me.m.root.visible = !car && cdist > 1;

@@ -3,13 +3,19 @@ import * as THREE from 'three';
 import { buildWorld, updateWorld, W, N, P, H, ROAD, road, blockC, blockType } from './world.js';
 import { initFx, updateFx } from './fx.js';
 import { initAudio, setVolumes, suspend, nextStation, engine, siren, audio, STATIONS } from './audio.js';
-import { G, input, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, give, newCar, explode, crime, cool } from './game.js';
+import { G, input, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, restart, starterCar, drop, give, newCar, explode, crime, cool } from './game.js';
 
 const $ = id => document.getElementById(id), body = document.body, view = $('view');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('scc.'+k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('scc.'+k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const touch = matchMedia('(pointer:coarse)').matches; G.touch = touch; if (touch) body.classList.add('touch');
-const opt = { sound: .8, music: .6, sens: 1, invert: false, gfx: touch ? 0 : 2, ...store.get('settings', {}) };
-G.best = store.get('best', 0);
+const opt = { sound: .8, music: .6, sens: 1, invert: false, gfx: touch ? 0 : 2 };
+{ // never trust what is in storage: an old or damaged save must not stop the game
+  const s = store.get('settings', {}) || {}, num = (k, a, b) => { if (Number.isFinite(s[k])) opt[k] = Math.max(a, Math.min(b, s[k])); };
+  num('sound', 0, 1); num('music', 0, 1); num('sens', .3, 2.5); num('gfx', 0, 2); opt.gfx = Math.round(opt.gfx); if (typeof s.invert === 'boolean') opt.invert = s.invert;
+}
+const savedScores = () => { const l = store.get('scores', []); return Array.isArray(l) ? l.filter(s => s && typeof s.name === 'string' && Number.isFinite(s.score)) : []; };
+{ const b = store.get('best', 0); G.best = Number.isFinite(b) ? b : 0; }
+const keepBest = () => store.set('best', Math.max(G.best, G.mayhem)); addEventListener('pagehide', keepBest);
 
 /* renderer */
 let renderer; const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(64, 1, .25, 1300);
@@ -20,10 +26,9 @@ function applyOpt() {
   const g = +opt.gfx; G.quality = g; renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.25, 2][g])); const sh = g > 0; if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
   if (scene.fog) { scene.fog.far = [240, 340, 460][g]; scene.fog.near = [40, 55, 70][g]; } setVolumes(opt.sound, opt.music); size();
 }
-function size() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+function size() { if (!innerWidth || !innerHeight) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', size);
-buildWorld(scene); initFx(scene); spawnPlayer(blockC(8)+21, blockC(10)+16); setupCity(); G.cam.yaw = 2.6;
-newCar('shiv', G.me.x+5, G.me.z-3, Math.PI, { color: '#e0b14e' }).parked = true; applyOpt();
+buildWorld(scene); initFx(scene); G.home = [blockC(8)+21, blockC(10)+16]; spawnPlayer(...G.home); setupCity(); G.cam.yaw = 2.6; starterCar(); applyOpt();
 
 /* markers */
 const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 40, 6, 1, true).translate(0, 20, 0), new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, opacity: .28, side: THREE.DoubleSide, depthWrite: false })); scene.add(beam);
@@ -39,7 +44,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (!touch) axes(); });
 const K = .0023; addEventListener('mousemove', e => { if (G.state === 'play' && (locked || noLock)) look(e.movementX*K*opt.sens, e.movementY*K*opt.sens*(opt.invert ? -1 : 1)); });
-view.addEventListener('mousedown', e => { if (G.state !== 'play') return; if (!locked && !noLock && !touch) return lock(); if (e.button === 0) { input.fire = input.fireP = true; } if (e.button === 2) input.aim = true; });
+view.addEventListener('mousedown', e => { if (G.state !== 'play') return; if (!locked && !touch) { const free = noLock; lock(); if (!free) return; } if (e.button === 0) { input.fire = input.fireP = true; } if (e.button === 2) input.aim = true; });
 addEventListener('mouseup', e => { if (e.button === 0) input.fire = false; if (e.button === 2) input.aim = false; }); addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (G.state === 'play') selectWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 function lock() { if (touch || !view.requestPointerLock) { noLock = true; return; } try { const p = view.requestPointerLock(); p?.catch?.(() => { noLock = true; }); } catch { noLock = true; } }
@@ -58,10 +63,11 @@ function clearInput() { for (const k in keys) keys[k] = false; Object.assign(inp
 const panels = [...document.querySelectorAll('.panel')]; let backTo = null;
 function show(id) { panels.forEach(p => p.hidden = p.id !== id); if (id === 'news') { $('newdot').classList.remove('on'); store.set('seen', latest); } if (id === 'scores') loadBoard(); if (id) $(id).scrollTop = 0; }
 document.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => { backTo = G.state === 'pause' ? 'paused' : null; show(b.dataset.panel); }); document.querySelectorAll('.back').forEach(b => b.onclick = () => show(backTo));
-function start() { initAudio(opt); body.classList.remove('menu'); show(null); clearInput(); G.state = 'play'; suspend(false); lock(); if (touch) { document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } if (!G.intro) { G.intro = true; big('BASALT BAY', touch ? 'Steal something fast.' : 'Press E by a car. Steal something fast.'); } }
-function pause() { if (G.state !== 'play' || G.me.dead) return; G.state = 'pause'; clearInput(); suspend(true); show('paused'); if (document.pointerLockElement) document.exitPointerLock(); }
+function start() { if (G.me.dead) respawn(); $('big').classList.remove('on'); $('play').textContent = 'Continue'; initAudio(opt); body.classList.remove('menu'); show(null); clearInput(); G.state = 'play'; suspend(false); lock(); if (touch) { document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } if (!G.intro) { G.intro = true; big('BASALT BAY', touch ? 'Steal something fast.' : 'Press E by a car. Steal something fast.'); } }
+function pause() { if (G.state !== 'play' || G.me.dead) return; G.state = 'pause'; clearInput(); suspend(true); keepBest(); show('paused'); if (document.pointerLockElement) document.exitPointerLock(); }
 function resume() { G.state = 'play'; show(null); clearInput(); suspend(false); lock(); }
-$('play').onclick = start; $('resume').onclick = resume; $('quit').onclick = () => { G.state = 'menu'; body.classList.add('menu'); show(null); engine(false, 0); siren(0); };
+$('play').onclick = start; $('resume').onclick = resume; $('restart').onclick = () => { keepBest(); G.best = Math.max(G.best, G.mayhem); restart(); $('feed').replaceChildren(); resume(); };
+$('quit').onclick = $('tomenu').onclick = () => { keepBest(); $('hurt').style.opacity = 0; G.state = 'menu'; body.classList.add('menu'); show(null); engine(false, 0); siren(0); };
 for (const [k, id] of [['sound', 's-sound'], ['music', 's-music'], ['sens', 's-sens'], ['invert', 's-invert'], ['gfx', 's-gfx']]) { const e = $(id), c = e.type === 'checkbox'; c ? e.checked = opt[k] : e.value = opt[k]; e.oninput = () => { opt[k] = c ? e.checked : +e.value; store.set('settings', opt); applyOpt(); }; }
 let latest = ''; fetch('changelog.json').then(r => r.json()).then(list => {
   latest = list[0].version; if (store.get('seen', '') !== latest) $('newdot').classList.add('on'); const el = (t, x, par) => { const e = document.createElement(t); if (x) e.textContent = x; par.append(e); return e; };
@@ -70,9 +76,9 @@ let latest = ''; fetch('changelog.json').then(r => r.json()).then(list => {
 
 /* scores: Flask leaderboard when it is there, this browser otherwise */
 let api = false; const ready = location.hostname.endsWith('github.io') ? Promise.resolve() : fetch('api/scores').then(r => { api = r.ok && r.headers.get('content-type')?.includes('json'); }).catch(() => {});
-async function loadBoard() { await ready; let l = store.get('scores', []); if (api) try { l = await (await fetch('api/scores')).json(); } catch { /* keep local */ } $('board').replaceChildren(...l.slice(0, 10).map(s => { const i = document.createElement('li'), v = document.createElement('span'); i.textContent = s.name; v.textContent = s.score.toLocaleString(); i.append(v); return i; })); if (!l.length) $('board').textContent = 'No scores yet. Go cause some trouble.'; }
+async function loadBoard() { await ready; let l = savedScores(); if (api) try { l = await (await fetch('api/scores')).json(); } catch { /* keep local */ } $('board').replaceChildren(...l.slice(0, 10).map(s => { const i = document.createElement('li'), v = document.createElement('span'); i.textContent = s.name; v.textContent = s.score.toLocaleString(); i.append(v); return i; })); if (!l.length) $('board').textContent = 'No scores yet. Go cause some trouble.'; }
 G.onEnd = () => { store.set('best', G.best); setTimeout(() => { if (document.pointerLockElement) document.exitPointerLock(); G.state = 'over'; clearInput(); siren(0); const r = G.run; $('overtitle').textContent = r.how === 'busted' ? 'In the cooler' : 'Stone cold'; $('overstats').textContent = `Mayhem ${r.score.toLocaleString()}${G.newBest && r.score ? ', a new best' : ' (best '+G.best.toLocaleString()+')'}. Peak trouble: ${HEAT_NAMES[r.level].toLowerCase()}. Vehicles wrecked: ${r.wrecks}.`; $('scoreform').hidden = !r.score; $('initials').value = store.get('name', ''); show('over'); }, 2600); big(G.how === 'busted' ? 'IN THE COOLER' : 'STONE COLD', G.how === 'busted' ? 'Busted. They kept your guns.' : 'You have been iced'); };
-$('scoreform').onsubmit = async e => { e.preventDefault(); const name = ($('initials').value.trim() || 'COLE').toUpperCase().slice(0, 12), s = { name, score: G.run.score }; store.set('name', name); const l = store.get('scores', []); l.push(s); l.sort((a, b) => b.score-a.score); store.set('scores', l.slice(0, 10)); $('scoreform').hidden = true; await ready; if (api) fetch('api/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {}); };
+$('scoreform').onsubmit = async e => { e.preventDefault(); const name = ($('initials').value.trim() || 'COLE').toUpperCase().slice(0, 12), s = { name, score: G.run.score }; store.set('name', name); if (G.run.saved) return; G.run.saved = true; const l = savedScores(); l.push(s); l.sort((a, b) => b.score-a.score); store.set('scores', l.slice(0, 10)); $('scoreform').hidden = true; await ready; if (api) fetch('api/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {}); };
 $('again').onclick = () => { respawn(); $('big').classList.remove('on'); resume(); };
 
 /* HUD */
@@ -109,4 +115,4 @@ export function frame(dt) {
 }
 function loop(t) { requestAnimationFrame(loop); const dt = Math.min(.1, (t-last)/1000); last = t; if (body.dataset.manual || manual) return; frame(dt); renderer.render(scene, camera); }
 requestAnimationFrame(loop);
-if (new URLSearchParams(location.search).has('debug')) window.SCC = { G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give, newCar, explode, crime, cool, selectWeapon, respawn, look, start, spawnPlayer };
+if (new URLSearchParams(location.search).has('debug')) window.SCC = { G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give, newCar, explode, crime, cool, selectWeapon, respawn, restart, look, start, spawnPlayer, drop, pause, renderer };

@@ -1,5 +1,25 @@
 [
   {
+    "version": "1.0.1",
+    "date": "2026-12-15",
+    "title": "Salt on the roads",
+    "new": [
+      "Restart a run from the pause menu",
+      "Go back to the main menu after a run ends"
+    ],
+    "fixed": [
+      "Getting out of a car next to a wall no longer leaves you stuck inside it",
+      "Big vehicles can no longer wedge themselves into buildings in narrow alleys",
+      "The camera stays out of walls when you stand close to them",
+      "Grenades and shells in the air no longer follow you into your next life",
+      "The Hot Plates drop-off is never right next to the stolen car",
+      "Damaged save data can no longer stop the game from starting",
+      "Saving a score twice by accident only counts once",
+      "Clicking the game always recaptures the mouse",
+      "Reloading right after an update no longer mixes old and new files"
+    ]
+  },
+  {
     "version": "1.0.0",
     "date": "2026-12-15",
     "title": "Welcome to Basalt Bay",

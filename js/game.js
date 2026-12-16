@@ -45,7 +45,7 @@ export const near = (list, o) => list.reduce((a, b) => Math.hypot(a[0]-o.x, a[1]
 const vol = e => cl(1.1-dist(e, me)/90, 0, 1);
 
 /* ---------------------------------------------------------------- peds */
-function newPed(kind, x, z, ai = 'walk') {
+export function newPed(kind, x, z, ai = 'walk') {
   const u = UNIT[kind], m = makePed(kind.startsWith('civ') || u || kind === 'player' ? kind : 'civ0');
   const p = { isPed: true, kind, f: u ? u.f : kind === 'player' ? 'me' : 'civ', u, x, z, y: groundY(x, z), vx: 0, vy: 0, vz: 0, h: R(6.28), hp: u ? u.hp : 30, m, ai, phase: R(6), cd: R(1.5, .5), t: 0, dead: false, down: 0, r: .38, aim: 0, side: pick([-1, 1]) };
   if (u) setGun(m, u.gun); G.scene.add(m.root); G.peds.push(p); return p;
@@ -178,38 +178,67 @@ function cast(ox, oy, oz, dx, dy, dz, max, skip) {
 function bullet(ox, oy, oz, dx, dy, dz, range, dmg, by) {
   const r = cast(ox, oy, oz, dx, dy, dz, range, by), x = ox+dx*r.t, y = oy+dy*r.t, z = oz+dz*r.t; tracer(ox+dx, oy+dy, oz+dz, x, y, z);
   if (r.kind === 'world') puff(x, y, z, { n: 3, color: ['#f4fafc', '#9aa6ae'], sp: 2, size: .09, life: .35 });
-  else if (r.kind === 'car') { puff(x, y, z, { n: 3, color: '#ffd27a', sp: 3, size: .07, life: .25 }); carHurt(r.o, dmg*.55, by); if (r.o === me.car && by !== me) hurt(me, dmg*.22, by); }
+  else if (r.kind === 'car') { puff(x, y, z, { n: 3, color: '#ffd27a', sp: 3, size: .07, life: .25 }); carHurt(r.o, dmg*.55, by); if (by === me) G.hitT = .08; if (r.o === me.car && by !== me) hurt(me, dmg*.22, by); }
   else if (r.kind === 'heli') { r.o.hp -= dmg; r.o.by = by; puff(x, y, z, { n: 3, color: '#ffd27a', size: .1 }); if (by === me) crime(3); }
   else if (r.o) { hurt(r.o, dmg*(r.kind === 'head' ? 2.5 : 1), by, dx*4, dz*4, r.kind === 'head' ? 'HEADSHOT' : 'SHOT'); play('hit', vol(r.o)*.6); if (by === me) G.hitT = .12; }
 }
 const cd = new THREE.Vector3();
 export function camDir() { const c = Math.cos(G.cam.pitch); return cd.set(Math.sin(G.cam.yaw)*c, Math.sin(G.cam.pitch), Math.cos(G.cam.yaw)*c); }
+/* Aiming. aimShot() works out the next shot exactly as fire() will take it, so the red dot on the HUD is where it lands: cover in front
+   of the gun, range, thrown arcs and aim assist included. Assist bends a near miss onto someone hostile, and while the trigger or aim is
+   held and the player is not steering the view, turns the view toward them. */
+const ASSIST = [{ bend: 0, cone: 0, pull: 0, drag: 1 }, { bend: .04, cone: .13, pull: 2, drag: .75 }, { bend: .12, cone: .5, pull: 5.5, drag: .55 }];
+let lock = null;
+function gunNow() { const base = WEAPONS[me.w], gs = me.w ? gunOf(me.w)?.st || G.st : G.st; return { gs, w: me.w ? { ...base, dmg: base.dmg*(1+gs.dmg), rate: base.rate/(1+gs.rate), spread: (base.spread || 0)*(1-gs.steady) } : { ...base, dmg: base.dmg*(1+gs.melee) } }; }
+const hostile = o => !!o && (o === G.heli || (o.isPed ? !o.dead && (o.f === 'law' ? G.level > 0 || o.angry : o.f === 'gang' && (o.ai === 'hunt' || G.grudge > G.clock)) : !o.wreck && o.hp > 0 && (o.driver === 'gang' || o.driver === 'law' && G.level > 0)));
+// Best target within `cone` of the view: hostile, in range, and with nothing solid in the way. The current one is a little sticky.
+function findTarget(cone, d, range, ox, oy, oz) {
+  const cp = G.camera.position, found = []; const test = (o, h, r) => {
+    const x = o.x, y = o.y+h, z = o.z, l = Math.hypot(x-ox, y-oy, z-oz); if (l > range || l < .5) return; const ax = x-cp.x, ay = y-cp.y, az = z-cp.z, m = Math.hypot(ax, ay, az), a = Math.acos(cl((ax*d.x+ay*d.y+az*d.z)/m, -1, 1)), lim = (cone+Math.atan(r/m))*(o === lock ? 1.35 : 1); if (a < lim) found.push({ o, x, y, z, l, s: a*(o === lock ? .5 : 1)+l*.001 });
+  };
+  for (const p of G.peds) if (p !== me && hostile(p)) test(p, p.down > 0 ? .4 : 1.15, .3); for (const c of G.cars) if (c !== me.car && hostile(c)) test(c, c.s.h*.5, .8); if (G.heli) test(G.heli, .7, 1.2);
+  found.sort((a, b) => a.s-b.s); for (const t of found.slice(0, 4)) { const r = cast(ox, oy, oz, (t.x-ox)/t.l, (t.y-oy)/t.l, (t.z-oz)/t.l, t.l, me); if (r.o === t.o || r.t > t.l-.6 || r.o?.isPed) return t; } return null;
+}
+function aimShot() {
+  const car = me.car, d = camDir().clone(), cp = G.camera.position, A = ASSIST[G.assist ?? 1];
+  if (car?.type === 'tank') { const a = car.tur+car.h, s = { x: car.x+Math.sin(a)*5.4, y: car.y+1.95, z: car.z+Math.cos(a)*5.4, vx: Math.sin(a)*70, vy: d.y*70+5, vz: Math.cos(a)*70 }; for (let t = 0; t < 4; t += .1) { const v = Math.hypot(s.vx, s.vy, s.vz), q = cast(s.x, s.y, s.z, s.vx/v, s.vy/v, s.vz/v, v*.1, me), k = q.t/v; s.x += s.vx*k; s.y += s.vy*k; s.z += s.vz*k; if (q.t < v*.1) break; s.vy -= .6; } return { x: s.x, y: s.y, z: s.z, spread: 0, o: ray.o }; }
+  const { w } = gunNow(); if (!w.pack) return null; const thrown = w.id === 'grenade', slow = thrown || w.id === 'rocket', range = w.range || 190;
+  const sx = -Math.cos(G.cam.yaw), sz = Math.sin(G.cam.yaw), oy = me.y+(car ? car.s.h*.8 : 1.32), want = car ? 1.2 : .35, side = Math.max(0, Math.min(want, rayWorld(me.x, oy, me.z, sx, 0, sz, want+.12)-.12)), ox = me.x+sx*side, oz = me.z+sz*side;
+  // look along the crosshair from beside the player on, so nothing behind them counts
+  const skip = Math.max(0, (me.x-cp.x)*d.x+(oy-cp.y)*d.y+(me.z-cp.z)*d.z)+.2, see = cast(cp.x+d.x*skip, cp.y+d.y*skip, cp.z+d.z*skip, d.x, d.y, d.z, 190, me), far = skip+Math.max(see.t, 1.5); let tx = cp.x+d.x*far, ty = cp.y+d.y*far, tz = cp.z+d.z*far;
+  if (see.o?.isPed && hostile(see.o)) lock = see.o; else if (A.bend && !slow) { const t = findTarget(A.bend, d, range, ox, oy, oz); lock = t?.o || null; if (t) { tx = t.x; ty = t.y; tz = t.z; } } else lock = null;
+  let dx = tx-ox, dy = ty-oy, dz = tz-oz; const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; const out = { ox, oy, oz, dx, dy, dz, spread: (w.spread || 0)*(input.aim ? .4 : 1)*(car ? 1.6 : 1) };
+  if (thrown) { const s = { x: ox, y: oy, z: oz, vx: dx*19, vy: dy*19+5, vz: dz*19 }; for (let t = 0; t < 1.7; t += .04) flyNade(s, .04); return Object.assign(out, { x: s.x, y: s.y, z: s.z, o: null }); }
+  const r = cast(ox, oy, oz, dx, dy, dz, range, me); return Object.assign(out, { x: ox+dx*r.t, y: oy+dy*r.t, z: oz+dz*r.t, o: r.o, far: r.t >= range });
+}
+// Once a frame: the dot, and the pull toward a target
+function updateAim(dt) {
+  G.aim = null; if (me.dead || me.down > 0) return; const a = aimShot(), A = ASSIST[G.assist ?? 1]; if (!a) return; a.hot = hostile(a.o); G.aim = a;
+  if (!A.pull || idleCam < .12 || !(input.fire || input.aim) || me.w === 4) return; const t = findTarget(A.cone, camDir().clone(), WEAPONS[me.w].range || 120, me.x, me.y+(me.car ? me.car.s.h*.8 : 1.32), me.z); if (!t) return;
+  const c = G.camera.position, x = t.x-c.x, y = t.y-c.y, z = t.z-c.z, k = 1-Math.exp(-A.pull*dt); G.cam.yaw = wrap(G.cam.yaw+wrap(Math.atan2(x, z)-G.cam.yaw)*k); if (me.car?.type !== 'tank') G.cam.pitch = cl(G.cam.pitch+(Math.atan2(y, Math.hypot(x, z))-G.cam.pitch)*k, -1.1, .75);
+}
 function fire() {
-  const base = WEAPONS[me.w], gs = me.w ? gunOf(me.w)?.st || G.st : G.st, w = me.w ? { ...base, dmg: base.dmg*(1+gs.dmg), rate: base.rate/(1+gs.rate), spread: (base.spread || 0)*(1-gs.steady) } : { ...base, dmg: base.dmg*(1+gs.melee) }, car = me.car, d = camDir().clone(), cp = G.camera.position; me.aimT = 1;
+  const { w, gs } = gunNow(), car = me.car, d = camDir().clone(); me.aimT = 1;
   if (car?.type === 'tank') { if (me.cd > 0) return; me.cd = 1.5; const a = car.tur+car.h, x = car.x+Math.sin(a)*5.4, z = car.z+Math.cos(a)*5.4; shell(x, car.y+1.95, z, Math.sin(a)*70, d.y*70+5, Math.cos(a)*70, me, 'shell'); car.vx -= Math.sin(a)*2; car.vz -= Math.cos(a)*2; shake.v = .4; return; }
   if (me.cd > 0 || (!w.auto && !input.fireP)) return; me.cd = w.rate;
   if (!me.car) me.h = G.cam.yaw;
   if (w.id === 'fists') {
-    if (car) return; play('swing'); me.punch = .25; const t = G.peds.filter(p => p !== me && !p.dead && dist(p, me) < w.range && Math.abs(wrap(Math.atan2(p.x-me.x, p.z-me.z)-me.h)) < 1).sort((a, b) => dist(a, me)-dist(b, me))[0];
+    if (car) return; play('swing'); me.punch = .25; const t = G.peds.filter(p => p !== me && !p.dead && dist(p, me) < w.range && Math.abs(wrap(Math.atan2(p.x-me.x, p.z-me.z)-me.h)) < 1).sort((a, b) => dist(a, me)-dist(b, me))[0]; if (t) me.h = Math.atan2(t.x-me.x, t.z-me.z);
     if (t) { hurt(t, w.dmg, me, Math.sin(me.h)*5, Math.cos(me.h)*5, 'KNOCKOUT'); play('hit'); t.x += Math.sin(me.h)*.4; t.z += Math.cos(me.h)*.4; } else for (const c of G.cars) if (dist(c, me) < 3) { carHurt(c, 4, me); play('crash', .4); break; } return;
   }
-  if (car && w.id === 'grenade') { /* lob it out of the window */ }
   if (!(me.weapons[w.id] > 0)) { play('empty'); selectWeapon(1); return; } me.weapons[w.id]--;
-  const side = car ? 1.2 : .35, ox = me.x-Math.cos(G.cam.yaw)*side, oz = me.z+Math.sin(G.cam.yaw)*side, oy = me.y+(car ? car.s.h*.8 : 1.32);
-  // aim where the crosshair points, with a little magnetism toward live targets
-  const far = cast(cp.x, cp.y, cp.z, d.x, d.y, d.z, 120, me).t; let tx = cp.x+d.x*Math.max(far, 4), ty = cp.y+d.y*Math.max(far, 4), tz = cp.z+d.z*Math.max(far, 4);
-  if (w.id !== 'rocket' && w.id !== 'grenade') { let best = G.touch ? .11 : .035; const tgt = [...G.peds]; if (G.heli) tgt.push(G.heli); for (const p of tgt) { if (p === me || p.dead || (p.f === 'civ' && G.level)) continue; const q = p.isPed ? 1.1 : .7, ax = p.x-cp.x, ay = p.y+q-cp.y, az = p.z-cp.z, l = Math.hypot(ax, ay, az); if (l > w.range+6) continue; const a = Math.acos(cl((ax*d.x+ay*d.y+az*d.z)/l, -1, 1)); if (a < best) { best = a; tx = p.x; ty = p.y+q; tz = p.z; } } }
-  let dx = tx-ox, dy = ty-oy, dz = tz-oz; const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+  const { ox, oy, oz, dx, dy, dz, spread: k } = aimShot();
   flashAt(ox+dx, oy+dy, oz+dz, 30); puff(ox+dx*1.1, oy+dy, oz+dz*1.1, { n: 2, color: '#ffe08a', sp: .6, up: .3, size: .13, life: .07, g: 0 }); panic(me, 28); if (G.peds.some(p => p.f === 'civ' && !p.dead && dist(p, me) < 25)) crime(.6);
   if (w.id === 'grenade') { shell(ox, oy, oz, dx*19, dy*19+5, dz*19, me, 'grenade', 1+gs.dmg); play('swing'); return; } if (w.id === 'rocket') { shell(ox+dx, oy, oz+dz, dx*48, dy*48, dz*48, me, 'rocket', 1+gs.dmg); play('rocket'); return; }
-  play(w.id); G.cam.pitch += w.dmg*.0004; const k = w.spread*(input.aim ? .4 : 1)*(car ? 1.6 : 1); for (let i = 0; i < (w.pellets || 1); i++) bullet(ox, oy, oz, dx+R(k, -k), dy+R(k, -k), dz+R(k, -k), w.range, w.dmg, me);
+  play(w.id); G.cam.pitch += w.dmg*.0004; for (let i = 0; i < (w.pellets || 1); i++) bullet(ox, oy, oz, dx+R(k, -k), dy+R(k, -k), dz+R(k, -k), w.range, w.dmg, me);
 }
 const shotGeo = new THREE.BoxGeometry(.2, .2, .6), shotMat = new THREE.MeshBasicMaterial({ color: '#ffb02e' }), nadeMat = new THREE.MeshBasicMaterial({ color: '#7fd8e8' });
 function shell(x, y, z, vx, vy, vz, by, kind, pow = 1) { const m = new THREE.Mesh(shotGeo, kind === 'grenade' ? nadeMat : shotMat); G.scene.add(m); if (kind === 'shell') play('boom', cl(1-Math.hypot(x-me.x, z-me.z)/120, .1, .7)); G.shots.push({ x, y, z, vx, vy, vz, by, kind, pow, m, t: 0 }); }
+function flyNade(s, dt) { s.vy -= 16*dt; s.x += s.vx*dt; s.y += s.vy*dt; s.z += s.vz*dt; const q = { x: s.x, z: s.z }, n = pushOut(q, .2, s.y); if (n) { if (Math.abs(n.x) > .5) s.vx *= -.4; else s.vz *= -.4; s.x = q.x; s.z = q.z; } const g = groundY(s.x, s.z)+.15; if (s.y < g) { s.y = g; s.vy *= -.35; s.vx *= .6; s.vz *= .6; } }
 function updateShots(dt) {
   for (const s of G.shots) {
-    s.t += dt; if (s.kind !== 'rocket') s.vy -= (s.kind === 'grenade' ? 16 : 6)*dt; const v = Math.hypot(s.vx, s.vy, s.vz), st = v*dt; let hit = false;
-    if (s.kind === 'grenade') { s.x += s.vx*dt; s.y += s.vy*dt; s.z += s.vz*dt; const q = { x: s.x, z: s.z }, n = pushOut(q, .2, s.y); if (n) { if (Math.abs(n.x) > .5) s.vx *= -.4; else s.vz *= -.4; s.x = q.x; s.z = q.z; } const g = groundY(s.x, s.z)+.15; if (s.y < g) { s.y = g; s.vy *= -.35; s.vx *= .6; s.vz *= .6; } hit = s.t > 1.7; }
+    s.t += dt; if (s.kind === 'shell') s.vy -= 6*dt; const v = Math.hypot(s.vx, s.vy, s.vz), st = v*dt; let hit = false;
+    if (s.kind === 'grenade') { flyNade(s, dt); hit = s.t > 1.7; }
     else { const r = cast(s.x, s.y, s.z, s.vx/v, s.vy/v, s.vz/v, st, s.by); hit = r.t < st || s.t > 4; const k = Math.min(r.t, st)/v; s.x += s.vx*k; s.y += s.vy*k; s.z += s.vz*k; puff(s.x, s.y, s.z, { n: 1, color: '#c9d3d9', sp: .4, up: .3, size: .25, life: .5, g: 0, grow: .7 }); }
     s.m.position.set(s.x, s.y, s.z); s.m.lookAt(s.x+s.vx, s.y+s.vy, s.z+s.vz); if (hit) { s.gone = true; G.scene.remove(s.m); explode(s.x, Math.max(.1, s.y-.3), s.z, s.kind === 'grenade' ? 7 : 8, (s.kind === 'grenade' ? 130 : 170)*s.pow, s.by); }
   }
@@ -464,7 +493,8 @@ export function restart() {
   G.own = null; Object.assign(G, { snowmen: 0, sprayT: 0, heliT: 0, ds: '', dsT: 0 }); G.cam.yaw = 2.6; W.time = .77; starterCar();
 }
 export function starterCar() { newCar('shiv', G.home[0]+5, G.home[1]-3, Math.PI, { color: '#e0b14e' }).parked = true; }
-export function look(dx, dy) { G.cam.yaw = wrap(G.cam.yaw-dx); G.cam.pitch = cl(G.cam.pitch-dy, -1.1, .75); idleCam = 0; }
+export function look(dx, dy) { if (G.aim?.hot) { const k = ASSIST[G.assist ?? 1].drag; dx *= k; dy *= k; } // the view moves slower across a target
+  G.cam.yaw = wrap(G.cam.yaw-dx); G.cam.pitch = cl(G.cam.pitch-dy, -1.1, .75); idleCam = 0; }
 /* The follow camera. A padded sweep from the player back to where the camera wants to be says how far it may go. Feelers either
    side start pulling it in before a corner arrives, and it glides back out slowly. Squeezed against a wall it climbs and looks
    down over the player instead of pushing into their head; with a gun up it stays level so the crosshair stays true. */
@@ -502,7 +532,7 @@ export function updateCamera(dt) {
 }
 export function update(dt) {
   G.clock += dt; G.hurtT = Math.max(0, (G.hurtT || 0)-dt); G.hitT = Math.max(0, (G.hitT || 0)-dt); me.busted = Math.max(0, (me.busted || 0)-dt*.5);
-  if (!me.dead) updateMe(dt); else { me.deadT += dt; if (me.car) drive(me.car, 0, 0, true, dt); }
+  if (!me.dead) { updateMe(dt); updateAim(dt); } else { G.aim = null; { me.deadT += dt; if (me.car) drive(me.car, 0, 0, true, dt); } }
   for (const p of G.peds) if (p !== me && !p.gone) updatePed(p, dt); for (const c of [...G.cars]) if (!c.gone) updateCar(c, dt); carHits(); pedHits(); G.peds = G.peds.filter(p => !p.gone); G.cars = G.cars.filter(c => !c.gone); updateShots(dt); updateHeli(dt); updatePickups(dt); spawner(dt); if (!me.dead) updateContract(dt);
   if (me.busted > 2 && !me.dead) die('busted'); if ((G.comboT -= dt) <= 0) G.combo = 1; if (G.level && G.clock-G.seen > 9+G.level*2) cool(); else if (!G.level && G.heat > 0) G.heat = Math.max(0, G.heat-dt*1.2);
   const ds = district(me.x, me.z); if (ds !== G.ds && (G.dsT = (G.ds2 === ds ? G.dsT : 0)+dt) > 1.2) { G.ds = ds; say(ds, false, 'NOW ENTERING'); } G.ds2 = ds;

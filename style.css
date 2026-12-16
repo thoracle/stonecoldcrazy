@@ -104,3 +104,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin-bottom:14px}d
 #hud{inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);padding:0}#pops{position:fixed;inset:0}#cross{position:fixed}
 .touch #mapbox{left:70px}.touch #won{right:180px}
 #won{opacity:0;transition:transform .28s cubic-bezier(.2,.9,.3,1),opacity .2s}#won.on{opacity:1}
+/* where the next shot lands */
+#dot{position:fixed;left:0;top:0;display:none}#dot.on{display:block}#dot b{position:absolute;width:6px;height:6px;margin:-3px;border-radius:50%;background:#ff2222;box-shadow:0 0 0 1.5px #000b,0 0 6px #ff2222}.touch #dot b{width:7px;height:7px;margin:-3.5px}
+#dot i{position:absolute;transform:translate(-50%,-50%);border:1.5px solid #fff8;border-radius:50%;box-shadow:0 0 0 1px #0004}#dot.hot b{scale:1.5}#dot.hot i{border-color:#ff5a4a}#dot.far b{background:none;border:1.5px solid #ff2222;box-shadow:0 0 0 1px #0008}#dot.hit b{background:#fff;scale:2}

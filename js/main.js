@@ -6,15 +6,15 @@ import { initAudio, setVolumes, suspend, nextStation, engine, siren, audio, STAT
 import * as Cd from './cards.js';
 import { openUI, closeUI, uiOpen, openCreator, applyLook, hudCards } from './ui.js';
 import { makePed, restylePed, posePed } from './models.js';
-import { LOOT, G, input, recalc, placeAt, gain, driveOut, keepCar, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, restart, starterCar, drop, give, newCar, explode, crime, cool } from './game.js';
+import { newPed, LOOT, G, input, recalc, placeAt, gain, driveOut, keepCar, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, restart, starterCar, drop, give, newCar, explode, crime, cool } from './game.js';
 
 const $ = id => document.getElementById(id), body = document.body, view = $('view');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('scc.'+k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('scc.'+k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const touch = matchMedia('(pointer:coarse)').matches; G.touch = touch; if (touch) body.classList.add('touch');
-const opt = { sound: .8, music: .6, sens: 1, invert: false, gfx: touch ? 0 : 2 };
+const opt = { sound: .8, music: .6, sens: 1, invert: false, gfx: touch ? 0 : 2, assist: touch ? 2 : 1 };
 { // never trust what is in storage: an old or damaged save must not stop the game
   const s = store.get('settings', {}) || {}, num = (k, a, b) => { if (Number.isFinite(s[k])) opt[k] = Math.max(a, Math.min(b, s[k])); };
-  num('sound', 0, 1); num('music', 0, 1); num('sens', .3, 2.5); num('gfx', 0, 2); opt.gfx = Math.round(opt.gfx); if (typeof s.invert === 'boolean') opt.invert = s.invert;
+  num('sound', 0, 1); num('music', 0, 1); num('sens', .3, 2.5); num('gfx', 0, 2); opt.gfx = Math.round(opt.gfx); num('assist', 0, 2); opt.assist = Math.round(opt.assist); if (typeof s.invert === 'boolean') opt.invert = s.invert;
 }
 const savedScores = () => { const l = store.get('scores', []); return Array.isArray(l) ? l.filter(s => s && typeof s.name === 'string' && Number.isFinite(s.score)) : []; };
 { const b = store.get('best', 0); G.best = Number.isFinite(b) ? b : 0; }
@@ -26,7 +26,7 @@ try { renderer = new THREE.WebGLRenderer({ canvas: view, antialias: !touch, pres
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.type = THREE.PCFShadowMap;
 G.scene = scene; G.camera = camera;
 function applyOpt() {
-  const g = +opt.gfx; G.quality = g; renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.25, 2][g])); const sh = g > 0; if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
+  const g = +opt.gfx; G.quality = g; G.assist = +opt.assist; renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1.25, 2][g])); const sh = g > 0; if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
   if (scene.fog) { scene.fog.far = [240, 340, 460][g]; scene.fog.near = [40, 55, 70][g]; } setVolumes(opt.sound, opt.music); size();
 }
 function size() { if (!innerWidth || !innerHeight) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
@@ -102,7 +102,7 @@ function pause() { if (G.state !== 'play' || G.me.dead) return; G.state = 'pause
 function resume() { G.state = 'play'; show(null); clearInput(); suspend(false); lock(); }
 $('play').onclick = () => Cd.S.look ? start() : openCreator(start); $('resume').onclick = resume; $('restart').onclick = () => { keepBest(); G.best = Math.max(G.best, G.mayhem); restart(); $('feed').replaceChildren(); resume(); };
 $('quit').onclick = $('tomenu').onclick = () => { keepBest(); $('hurt').style.opacity = 0; G.state = 'menu'; body.classList.add('menu'); show(null); engine(false, 0); siren(0); };
-for (const [k, id] of [['sound', 's-sound'], ['music', 's-music'], ['sens', 's-sens'], ['invert', 's-invert'], ['gfx', 's-gfx']]) { const e = $(id), c = e.type === 'checkbox'; c ? e.checked = opt[k] : e.value = opt[k]; e.oninput = () => { opt[k] = c ? e.checked : +e.value; store.set('settings', opt); applyOpt(); }; }
+for (const [k, id] of [['sound', 's-sound'], ['music', 's-music'], ['sens', 's-sens'], ['invert', 's-invert'], ['gfx', 's-gfx'], ['assist', 's-assist']]) { const e = $(id), c = e.type === 'checkbox'; c ? e.checked = opt[k] : e.value = opt[k]; e.oninput = () => { opt[k] = c ? e.checked : +e.value; store.set('settings', opt); applyOpt(); }; }
 let latest = ''; fetch('changelog.json').then(r => r.json()).then(list => {
   latest = list[0].version; if (store.get('seen', '') !== latest) $('newdot').classList.add('on'); const el = (t, x, par) => { const e = document.createElement(t); if (x) e.textContent = x; par.append(e); return e; };
   for (const r of list) { const d = el('div', '', $('newslist')); d.className = 'rel'; el('h3', `${r.version}  ${r.title}`, d); el('small', r.date, d); for (const [k, t] of [['new', 'New'], ['fixed', 'Fixed']]) if (r[k]?.length) { el('h4', t, d); const u = el('ul', '', d); r[k].forEach(x => el('li', x, u)); } } $('status').textContent = 'Version '+latest;
@@ -141,12 +141,19 @@ function pops(dt) {
     e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%) scale(${s.toFixed(3)})`; e.style.opacity = o.toFixed(2);
   });
 }
+// The red dot: the next shot's landing point on screen. The ring is its spread.
+const dotEl = $('dot'), ringEl = dotEl.firstElementChild;
+function dot() {
+  const a = G.aim; $('cross').style.display = a ? 'none' : ''; if (!a) { dotEl.className = ''; return; } camera.updateMatrixWorld(); PV.set(a.x, a.y, a.z).project(camera); if (PV.z > 1) { dotEl.className = ''; return; }
+  dotEl.className = 'on'+(a.hot ? ' hot' : '')+(a.far ? ' far' : '')+(G.hitT > 0 ? ' hit' : ''); dotEl.style.transform = `translate(${((PV.x+1)/2*innerWidth).toFixed(1)}px,${((1-PV.y)/2*innerHeight).toFixed(1)}px)`;
+  const r = a.spread*innerHeight/2/Math.tan(camera.fov*Math.PI/360); ringEl.style.display = r > 8 ? 'block' : 'none'; if (r > 8) ringEl.style.width = ringEl.style.height = (r*2).toFixed(0)+'px';
+}
 const pips = [...document.querySelectorAll('#tube i')]; let mapT = 0;
 function hud(dt) {
   const me = G.me, w = WEAPONS[me.w]; for (const m of G.msgs.splice(0)) m.big ? big(m.text, m.sub) : toast(m.text, m.sub); if (bigT > 0 && (bigT -= dt) <= 0) $('big').classList.remove('on');
   pips.forEach((p, i) => p.classList.toggle('on', i < G.level)); $('heat').classList.toggle('hidden-from', G.level > 0 && G.clock-G.seen > 3); set('heatname', HEAT_NAMES[G.level]); set('mayhem', G.mayhem.toLocaleString()); set('combo', G.combo > 1.2 ? 'x'+G.combo.toFixed(1) : ''); set('cash', '$'+G.cash.toLocaleString());
   $('hp').firstChild.style.width = Math.max(0, me.hp/me.max*100)+'%'; hudCards(dt); pops(dt); $('ar').firstChild.style.width = me.armor+'%'; const tank = me.car?.type === 'tank', g = $('gun').children; g[0].textContent = tank ? 'MAIN GUN' : w.name; g[1].textContent = tank || !me.w ? '' : Math.floor(me.weapons[w.id] || 0); set('speed', me.car ? Math.round(Math.hypot(me.vx, me.vz)*3.6)+' km/h  '+STATIONS[audio.station]+(me.car.s.nitro ? `  Nitro ${Math.max(0, Math.round((me.car.nit ?? 1)*100))}%` : '') : '');
-  $('hurt').style.opacity = Math.min(.8, G.hurtT*2+(me.hp < me.max*.25 ? .25 : 0)); $('cross').classList.toggle('hit', G.hitT > 0); $('bust').style.display = me.busted > .1 ? 'block' : 'none'; $('bust').firstChild.style.width = me.busted*50+'%';
+  $('hurt').style.opacity = Math.min(.8, G.hurtT*2+(me.hp < me.max*.25 ? .25 : 0)); dot(); $('bust').style.display = me.busted > .1 ? 'block' : 'none'; $('bust').firstChild.style.width = me.busted*50+'%';
   const c = G.contract; set('job', c ? `${c.title}  ${Math.floor(c.time/60)}:${String(Math.floor(c.time%60)).padStart(2, '0')}\n${c.kind === 'gang' || c.kind === 'courier' ? c.n+' left. ' : ''}${c.got ? 'Deliver it to the marker' : c.text}` : '');
   let h = ''; const key = touch ? 'USE' : 'E', pl = !me.dead && placeAt(); if (me.dead) h = ''; else if (pl) h = `${key}: ${pl === 'garage' ? (me.car && !me.car.own ? 'garage, keep this car' : 'garage') : pl === 'lot' ? 'browse the car lot' : 'browse the showroom'}`; else if (me.car?.burn > 0) h = `${key}: BAIL OUT`; else if (!me.car) { if (!c && G.phones.some(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6)) { const q = G.phones.find(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6); h = `${key}: ${q.npc ? 'work for '+Cd.NPCS[q.npc].name : 'answer the phone'}`; } else if (G.cars.some(k => !k.wreck && k.hp > 0 && Math.hypot(k.x-me.x, k.z-me.z)-k.s.len*.25 < 4.2)) h = `${key}: get in`; } set('hint', h);
   if ((mapT -= dt) < 0) { mapT = .04; drawMap(); }
@@ -162,4 +169,4 @@ export function frame(dt) {
 }
 function loop(t) { requestAnimationFrame(loop); const dt = Math.min(.1, (t-last)/1000); last = t; if (body.dataset.manual || manual || G.state === 'cards') return; frame(dt); renderer.render(scene, camera); }
 requestAnimationFrame(loop);
-if (new URLSearchParams(location.search).has('debug')) window.SCC = { goal, LOOT, Cd, gain, driveOut, keepCar, openUI, closeUI, G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give: (gun, n) => { const id = Cd.IDS.find(i => Cd.CARDS[i].gun === gun); if (!Cd.S.cards[id]) Cd.addCard(id); Cd.wear(id); give(gun, n); }, newCar, explode, crime, cool, selectWeapon, respawn, restart, look, start, spawnPlayer, drop, pause, renderer };
+if (new URLSearchParams(location.search).has('debug')) window.SCC = { newPed, goal, LOOT, Cd, gain, driveOut, keepCar, openUI, closeUI, G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give: (gun, n) => { const id = Cd.IDS.find(i => Cd.CARDS[i].gun === gun); if (!Cd.S.cards[id]) Cd.addCard(id); Cd.wear(id); give(gun, n); }, newCar, explode, crime, cool, selectWeapon, respawn, restart, look, start, spawnPlayer, drop, pause, renderer };

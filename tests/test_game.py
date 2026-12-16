@@ -471,3 +471,33 @@ def test_home_screen_files_are_served(page, base):
     r = page.evaluate("""async () => { const u = new URL(document.querySelector('link[rel=manifest]').href), m = await (await fetch(u)).json(), out = [new URL(m.start_url, u).pathname, m.orientation];
       for (const i of [...m.icons.map(i => new URL(i.src, u)), document.querySelector('link[rel=apple-touch-icon]').href]) { const b = await createImageBitmap(await (await fetch(i)).blob()); out.push(b.width); } return out; }""")
     assert r == ["/", "landscape", 180, 512, 180]
+
+
+# ------------------------------------------------------------------- shooting
+# an empty park, one target straight ahead and off by `a` radians, at distance d
+RANGE = LOOP + """ const clear = () => { for (const p of G.peds) if (p !== G.me) p.x += 500; for (const c of G.cars) c.x += 500; }, stage = (kind, a, d, assist) => { SCC.restart(); SCC.give('pistol', 99); SCC.selectWeapon(0, 1); G.assist = assist; G.contract = null; f(8, clear); G.cam.yaw = 2.6; G.cam.pitch = 0; f(40, clear);
+  const c = SCC.newPed(kind, G.me.x+Math.sin(2.6+a)*d, G.me.z+Math.cos(2.6+a)*d, 'stand'); c.hp = c.hp0 = 1e6; return c; }, hold = (c, a, d) => { c.x = G.me.x+Math.sin(2.6+a)*d; c.z = G.me.z+Math.cos(2.6+a)*d; c.vx = c.vz = 0; G.level = 1; G.heat = 30; G.heli = null; };"""
+
+
+def test_dot_is_where_the_shot_lands(page):
+    r = page.evaluate("() => {" + RANGE + """ const out = {}; stage('cop', 0, 900, 0); for (const [k, i] of [['rocket', 5], ['grenade', 4]]) { SCC.give(k, 5); SCC.selectWeapon(0, i); G.cam.pitch = -.12; f(45, clear); const a = { ...G.aim }; input.fire = input.fireP = true; SCC.frame(1/60); input.fire = false; let last; for (let n = 0; n < 200 && G.shots.length; n++) { clear(); const s = G.shots[0]; last = [s.x, s.y, s.z]; SCC.frame(1/60); }
+      out[k] = Math.hypot(last[0]-a.x, last[2]-a.z); } return out; }""")
+    assert r["rocket"] < 1.5 and r["grenade"] < 1.5, r
+
+
+def test_aim_assist_bends_near_misses_only_when_on(page):
+    r = page.evaluate("() => {" + RANGE + """ const go = (kind, a, assist, lvl = 1) => { const c = stage(kind, a, 18, assist); for (let n = 0; n < 20; n++) { hold(c, a, 18); G.level = lvl; if (!lvl) G.heat = 0; G.cam.yaw = 2.6; G.cam.pitch = 0; clearOthers(c); SCC.frame(1/60); } return [G.aim.o === c, G.aim.hot]; };
+      const clearOthers = c => { for (const p of G.peds) if (p !== G.me && p !== c) p.x += 500; for (const v of G.cars) v.x += 500; };
+      return [go('cop', .1, 2), go('cop', .1, 1), go('cop', .02, 1), go('cop', .02, 0), go('civ1', .06, 2)]; }""")
+    assert r == [[True, True], [False, False], [True, True], [False, False], [False, False]], r
+
+
+def test_holding_fire_turns_toward_a_threat(page):
+    r = page.evaluate("() => {" + RANGE + """ const go = assist => { const c = stage('cop', .35, 18, assist); for (let n = 0; n < 60; n++) { hold(c, .35, 18); for (const p of G.peds) if (p !== G.me && p !== c) p.x += 500; for (const v of G.cars) v.x += 500; input.fire = input.fireP = true; SCC.frame(1/60); } input.fire = false; return [+(G.cam.yaw-2.6).toFixed(2), c.hp < c.hp0]; }; return [go(2), go(0)]; }""")
+    assert r[0][0] > .25 and r[0][1] is True
+    assert abs(r[1][0]) < .02 and r[1][1] is False
+
+
+def test_dot_shows_only_with_a_gun(page):
+    r = page.evaluate("() => {" + LOOP + """ const on = () => document.querySelector('#dot').classList.contains('on'); SCC.selectWeapon(0, 0); f(2); const out = [on()]; SCC.give('smg', 50); SCC.selectWeapon(0, 2); f(2); out.push(on()); const t = SCC.newCar('tank', G.me.x+6, G.me.z, 0); G.me.car = t; t.driver = 'me'; G.cam.yaw = 0; f(30); out.push(on()); return out; }""")
+    assert r == [False, True, True]

@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.3.0",
+    "date": "2026-12-16",
+    "title": "Straight shooter",
+    "new": [
+      "A small red dot shows exactly where your next shot will land, including grenades, rockets and tank shells. It grows on an enemy and goes hollow out of range",
+      "A ring shows how far shots can stray",
+      "Aim assist: near misses find the target, and holding fire turns you toward the nearest threat. Choose Off, Light or Strong in Settings"
+    ],
+    "fixed": [
+      "Shots no longer aim at things standing between the camera and you",
+      "Guns held against a wall no longer poke through it"
+    ]
+  },
+  {
     "version": "1.2.1",
     "date": "2026-12-16",
     "title": "Better on iPhone and iPad",

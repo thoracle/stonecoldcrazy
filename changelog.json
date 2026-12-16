@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.4.1",
+    "date": "2026-12-16",
+    "title": "Easier to read",
+    "new": [
+      "The mission has its own panel, with a bigger title, timer and instructions"
+    ],
+    "fixed": [
+      "Small text is bigger on every screen: menus, cards, gear, garage, market and the buttons"
+    ]
+  },
+  {
     "version": "1.4.0",
     "date": "2026-12-16",
     "title": "Quick switch",

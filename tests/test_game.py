@@ -527,3 +527,39 @@ def test_q_goes_back_to_the_last_weapon(page):
     page.evaluate("SCC.give('pistol', 50); SCC.give('shotgun', 9); SCC.selectWeapon(0, 1); SCC.selectWeapon(0, 3); SCC.frame(.03)")
     page.keyboard.press("q")
     assert page.evaluate("SCC.frame(.03); [SCC.G.me.w, document.querySelector('#other').textContent]") == [1, "Q  DOORKNOCKER"]
+
+
+# ---------------------------------------------------------------- readable text
+SMALL = """()=>{const o={};const w=document.createTreeWalker(document.body,4);let n;while(n=w.nextNode()){const t=n.textContent.trim(),e=n.parentElement;if(!t||!e.checkVisibility({opacityProperty:true,visibilityProperty:true})||/SCRIPT|STYLE|OPTION/.test(e.tagName))continue;const z=parseFloat(getComputedStyle(e).fontSize);if(z>=16)continue;const c=e.closest('[id]')?.id+' '+e.tagName.toLowerCase()+'.'+e.className;(o[c+' '+z.toFixed(1)]??=t.slice(0,28))}return o}"""
+FILL = """()=>{const C=SCC.Cd; C.IDS.forEach((id,i)=>{if(i%4!==3)C.addCard(id,1+i%5*3)}); C.S.cash=42000; for(const k of C.SLOTS){const id=C.IDS.filter(i=>C.S.cards[i]&&C.CARDS[i].kind===k).pop(); if(id)C.wear(id)} const a=C.addCar('trustfund','#4f8f9c'); C.addCar('schoolrun','#e0b14e');C.addCar('divorce','#c4553f'); ['overcompensator','angry_six','spiked_set','bank_door','fizzy_nitro'].forEach(id=>{C.CHASSIS[a.type].slots.forEach((s,i)=>{if(!a.parts[i]&&C.S.cards[id]&&!C.carOf(id)&&C.CARDS[id].kind===s)C.fitPart(a,i,id)})}); ['hearse','shiv','mule','firstcar','influencer'].forEach(C.sawCar)}"""
+
+
+@pytest.mark.parametrize("size", [{"viewport": {"width": 844, "height": 390}, "has_touch": True, "is_mobile": True}, {"viewport": {"width": 1280, "height": 720}}], ids=["phone", "desktop"])
+def test_no_text_under_16px_and_menu_fits(browser, base, size):
+    p = open_game(browser, base, **size)
+    small = {}
+    def look(name):
+        small.update({f"{name}: {k}": v for k, v in p.evaluate(SMALL).items()})
+    look("menu")
+    over = p.evaluate("[...document.querySelectorAll('#menu h1, #menu button')].filter(e => { const r = e.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight; }).map(e => e.textContent)")
+    assert over == []
+    for x in ("news", "settings", "controls", "scores"):
+        p.evaluate(f"document.querySelector('[data-panel={x}]').click()")
+        look(x)
+        p.evaluate("document.querySelector('.panel:not([hidden]) .back').click()")
+    p.click("#play")
+    look("creator")
+    p.click("#cr-done")
+    p.evaluate(FILL)
+    p.evaluate("""() => { const { G } = SCC; SCC.give('smg', 99); SCC.selectWeapon(0, 2); for (let i = 0; i < 130; i++) SCC.frame(1/30);
+      G.contract = { kind: 'courier', npc: 'frost', title: 'COLD CALL', text: 'Hit every drop before time runs out', n: 4, time: 48, pay: 400, x: G.me.x+60, z: G.me.z }; SCC.gain('peace_offering'); SCC.newCar('hauler', G.me.x+3, G.me.z, 0).driver = 'civ'; SCC.input.use = true; for (let i = 0; i < 12; i++) SCC.frame(.03); }""")
+    job = p.evaluate("[...document.querySelectorAll('#job > *')].map(e => [e.textContent, parseFloat(getComputedStyle(e).fontSize)])")
+    assert job[1][0] == "COLD CALL" and job[2][0].startswith("4 left. Hit every drop") and min(j[1] for j in job) >= 18
+    look("play")
+    p.evaluate("SCC.openUI('gear')")
+    for x in ("gear", "garage", "dex", "market"):
+        p.evaluate(f"document.querySelector('[data-tab={x}]').click()")
+        look(x)
+    assert small == {}
+    assert p.errors == []
+    p.context.close()

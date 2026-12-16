@@ -156,13 +156,18 @@ function other(tank) {
   const k = tank ? -1 : otherWeapon(), id = k > 0 ? weaponCard(k) : '', n = k > 0 ? Math.floor(G.me.weapons[WEAPONS[k].id]) : '', key = k+id+n; if (key === otherKey) return; otherKey = key;
   otherBtn.hidden = k < 0; set('other', k < 0 || touch ? '' : 'Q  '+gunName(k)); if (k < 0) return; const [im, b] = otherBtn.children; im.hidden = !id; if (id) { const u = artPic(Cd.CARDS[id].art); if (im.src !== u) im.src = u; } b.textContent = id ? n : 'FISTS'; otherBtn.setAttribute('aria-label', 'Switch to '+gunName(k).toLowerCase());
 }
+let jobKey = '';
+function job(c) {
+  const time = c ? `${Math.floor(c.time/60)}:${String(Math.floor(c.time%60)).padStart(2, '0')}` : '', text = c ? (c.kind === 'gang' || c.kind === 'courier' ? c.n+' left. ' : '')+(c.got ? 'Deliver it to the marker' : c.text) : '', k = time+text; if (k === jobKey) return; jobKey = k; const e = $('job'); if (!c) return e.replaceChildren();
+  if (!e.firstChild) e.append(document.createElement('em'), document.createElement('b'), document.createElement('p')); const [t, b, p] = e.children; t.textContent = time; t.className = c.time < 15 ? 'low' : ''; b.textContent = c.title; p.textContent = text;
+}
 const pips = [...document.querySelectorAll('#tube i')]; let mapT = 0;
 function hud(dt) {
   const me = G.me, w = WEAPONS[me.w]; for (const m of G.msgs.splice(0)) m.big ? big(m.text, m.sub) : toast(m.text, m.sub); if (bigT > 0 && (bigT -= dt) <= 0) $('big').classList.remove('on');
   pips.forEach((p, i) => p.classList.toggle('on', i < G.level)); $('heat').classList.toggle('hidden-from', G.level > 0 && G.clock-G.seen > 3); set('heatname', HEAT_NAMES[G.level]); set('mayhem', G.mayhem.toLocaleString()); set('combo', G.combo > 1.2 ? 'x'+G.combo.toFixed(1) : ''); set('cash', '$'+G.cash.toLocaleString());
   $('hp').firstChild.style.width = Math.max(0, me.hp/me.max*100)+'%'; hudCards(dt); pops(dt); $('ar').firstChild.style.width = me.armor+'%'; const tank = me.car?.type === 'tank', g = $('gun').children; other(tank); g[0].textContent = tank ? 'MAIN GUN' : gunName(me.w); g[1].textContent = tank || !me.w ? '' : Math.floor(me.weapons[w.id] || 0); set('speed', me.car ? Math.round(Math.hypot(me.vx, me.vz)*3.6)+' km/h  '+STATIONS[audio.station]+(me.car.s.nitro ? `  Nitro ${Math.max(0, Math.round((me.car.nit ?? 1)*100))}%` : '') : '');
   $('hurt').style.opacity = Math.min(.8, G.hurtT*2+(me.hp < me.max*.25 ? .25 : 0)); dot(); $('bust').style.display = me.busted > .1 ? 'block' : 'none'; $('bust').firstChild.style.width = me.busted*50+'%';
-  const c = G.contract; set('job', c ? `${c.title}  ${Math.floor(c.time/60)}:${String(Math.floor(c.time%60)).padStart(2, '0')}\n${c.kind === 'gang' || c.kind === 'courier' ? c.n+' left. ' : ''}${c.got ? 'Deliver it to the marker' : c.text}` : '');
+  const c = G.contract; job(c);
   let h = ''; const key = touch ? 'USE' : 'E', pl = !me.dead && placeAt(); if (me.dead) h = ''; else if (pl) h = `${key}: ${pl === 'garage' ? (me.car && !me.car.own ? 'garage, keep this car' : 'garage') : pl === 'lot' ? 'browse the car lot' : 'browse the showroom'}`; else if (me.car?.burn > 0) h = `${key}: BAIL OUT`; else if (!me.car) { if (!c && G.phones.some(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6)) { const q = G.phones.find(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6); h = `${key}: ${q.npc ? 'work for '+Cd.NPCS[q.npc].name : 'answer the phone'}`; } else if (G.cars.some(k => !k.wreck && k.hp > 0 && Math.hypot(k.x-me.x, k.z-me.z)-k.s.len*.25 < 4.2)) h = `${key}: get in`; } set('hint', h);
   if ((mapT -= dt) < 0) { mapT = .04; drawMap(); }
 }

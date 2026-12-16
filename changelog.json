@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.4.0",
+    "date": "2026-12-16",
+    "title": "Quick switch",
+    "new": [
+      "A weapon toggle next to FIRE flips between your last two weapons, and shows the one you would switch to. On a keyboard, press Q",
+      "The gun readout now shows the name of the card you are using"
+    ],
+    "fixed": [
+      "The red dot is hidden while you are driving",
+      "Touch buttons sit clear of the home bar on iPhone"
+    ]
+  },
+  {
     "version": "1.3.0",
     "date": "2026-12-16",
     "title": "Straight shooter",

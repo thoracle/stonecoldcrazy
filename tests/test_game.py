@@ -498,6 +498,32 @@ def test_holding_fire_turns_toward_a_threat(page):
     assert abs(r[1][0]) < .02 and r[1][1] is False
 
 
-def test_dot_shows_only_with_a_gun(page):
-    r = page.evaluate("() => {" + LOOP + """ const on = () => document.querySelector('#dot').classList.contains('on'); SCC.selectWeapon(0, 0); f(2); const out = [on()]; SCC.give('smg', 50); SCC.selectWeapon(0, 2); f(2); out.push(on()); const t = SCC.newCar('tank', G.me.x+6, G.me.z, 0); G.me.car = t; t.driver = 'me'; G.cam.yaw = 0; f(30); out.push(on()); return out; }""")
-    assert r == [False, True, True]
+def test_dot_shows_with_a_gun_but_not_while_driving(page):
+    r = page.evaluate("() => {" + LOOP + """ const on = () => document.querySelector('#dot').classList.contains('on'); SCC.selectWeapon(0, 0); f(2); const out = [on()]; SCC.give('smg', 50); SCC.selectWeapon(0, 2); f(2); out.push(on()); const t = SCC.newCar('tank', G.me.x+6, G.me.z, 0); G.me.car = t; t.driver = 'me'; G.cam.yaw = 0; f(30); out.push(on(), getComputedStyle(document.querySelector('#cross')).display); t.driver = null; G.me.car = null; f(2); out.push(on()); return out; }""")
+    assert r == [False, True, False, "none", True]
+
+
+def test_weapon_toggle(browser, base):
+    p = open_game(browser, base, viewport={"width": 844, "height": 390}, has_touch=True, is_mobile=True)
+    p.evaluate("SCC.Cd.S.look = { ...SCC.Cd.DEFAULT_LOOK }; SCC.start(); for (const g of ['pistol', 'smg', 'rocket']) SCC.give(g, 50); SCC.selectWeapon(0, 1); SCC.selectWeapon(0, 2); SCC.frame(.03)")
+    w = "SCC.frame(.03); SCC.G.me.w"
+    p.tap(".t-other")
+    assert p.evaluate(w) == 1
+    p.tap(".t-other")
+    assert p.evaluate(w) == 2
+    # the last one runs dry: offer the best of the rest instead
+    assert p.evaluate("SCC.Cd.S.ammo.pistol = 0; SCC.frame(.03); SCC.otherWeapon()") == 5
+    # nothing but fists: nowhere to switch to
+    assert p.evaluate("for (const k in SCC.Cd.S.ammo) SCC.Cd.S.ammo[k] = 0; SCC.selectWeapon(0, 0); SCC.frame(.03); [SCC.otherWeapon(), document.querySelector('.t-other').hidden]") == [-1, True]
+    p.evaluate("SCC.give('smg', 50); SCC.frame(.03)")
+    over = p.evaluate("""() => { const b = [...document.querySelectorAll('#touch button')].filter(e => !e.hidden).map(e => { const r = e.getBoundingClientRect(); return [e.className, r.x+r.width/2, r.y+r.height/2, r.width/2, r.bottom]; });
+      const out = []; b.forEach((a, i) => b.slice(i+1).forEach(c => { if (Math.hypot(a[1]-c[1], a[2]-c[2]) < a[3]+c[3]) out.push(a[0]+'/'+c[0]); })); b.forEach(a => { if (a[4] > innerHeight) out.push(a[0]); }); return out; }""")
+    assert over == []
+    assert p.errors == []
+    p.context.close()
+
+
+def test_q_goes_back_to_the_last_weapon(page):
+    page.evaluate("SCC.give('pistol', 50); SCC.give('shotgun', 9); SCC.selectWeapon(0, 1); SCC.selectWeapon(0, 3); SCC.frame(.03)")
+    page.keyboard.press("q")
+    assert page.evaluate("SCC.frame(.03); [SCC.G.me.w, document.querySelector('#other').textContent]") == [1, "Q  DOORKNOCKER"]

@@ -6,7 +6,8 @@ import { initAudio, setVolumes, suspend, nextStation, engine, siren, audio, STAT
 import * as Cd from './cards.js';
 import { openUI, closeUI, uiOpen, openCreator, applyLook, hudCards } from './ui.js';
 import { makePed, restylePed, posePed } from './models.js';
-import { newPed, LOOT, G, input, recalc, placeAt, gain, driveOut, keepCar, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, near, respawn, restart, starterCar, drop, give, newCar, explode, crime, cool } from './game.js';
+import { artPic } from './preview.js';
+import { newPed, LOOT, G, input, recalc, placeAt, gain, driveOut, keepCar, WEAPONS, HEAT_NAMES, spawnPlayer, setupCity, update, updateCamera, look, selectWeapon, toggleWeapon, otherWeapon, weaponCard, near, respawn, restart, starterCar, drop, give, newCar, explode, crime, cool } from './game.js';
 
 const $ = id => document.getElementById(id), body = document.body, view = $('view');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('scc.'+k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('scc.'+k, JSON.stringify(v)); } catch { /* private mode */ } } };
@@ -52,7 +53,7 @@ addEventListener('keydown', e => {
   if (uiOpen()) { if (['Escape', 'Tab', 'KeyG'].includes(e.code) && !(e.code === 'Tab' && e.target.closest?.('#cbody')) && !/INPUT|SELECT/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat) closeUI(); } return; }
   if (G.state !== 'play') { if (e.code === 'KeyP' && G.state === 'pause') resume(); return; } if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
   keys[e.code] = true; axes(); if (/Space|Arrow|Tab/.test(e.code)) e.preventDefault();
-  if (e.code === 'KeyG' || e.code === 'Tab') return cardsFrom('gear'); if (e.code === 'KeyE' || e.code === 'KeyF') input.use = true; if (e.code === 'KeyH') input.horn = true; if (e.code === 'KeyR' && G.me.car) toast(nextStation(), 'RADIO'); if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (/^Digit[1-6]$/.test(e.code)) selectWeapon(0, +e.code[5]-1);
+  if (e.code === 'KeyG' || e.code === 'Tab') return cardsFrom('gear'); if (e.code === 'KeyE' || e.code === 'KeyF') input.use = true; if (e.code === 'KeyQ') toggleWeapon(); if (e.code === 'KeyH') input.horn = true; if (e.code === 'KeyR' && G.me.car) toast(nextStation(), 'RADIO'); if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (/^Digit[1-6]$/.test(e.code)) selectWeapon(0, +e.code[5]-1);
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (!touch) axes(); });
 const K = .0023; addEventListener('mousemove', e => { if (G.state === 'play' && (locked || noLock)) look(e.movementX*K*opt.sens, e.movementY*K*opt.sens*(opt.invert ? -1 : 1)); });
@@ -84,7 +85,7 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1) block(e)
 { const st = $('stick'), nub = st.firstElementChild; let sid = null; const mv = e => { const r = st.getBoundingClientRect(); let x = (e.clientX-r.left-r.width/2)/50, y = (e.clientY-r.top-r.height/2)/50; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } nub.style.transform = `translate(${x*38}px,${y*38}px)`; input.s = Math.abs(x) < .15 ? 0 : x; input.f = Math.abs(y) < .15 ? 0 : -y; };
   st.onpointerdown = e => { sid = e.pointerId; st.setPointerCapture(sid); mv(e); }; st.onpointermove = e => { if (e.pointerId === sid) mv(e); }; st.onpointerup = st.onpointercancel = () => { sid = null; input.s = input.f = 0; nub.style.transform = ''; };
   const lk = $('look'); let lid = null, lx, ly; const drag = e => { look((e.clientX-lx)*.006*opt.sens, (e.clientY-ly)*.005*opt.sens*(opt.invert ? -1 : 1)); lx = e.clientX; ly = e.clientY; }; lk.onpointerdown = e => { if (lid !== null || !touch) return; lid = e.pointerId; lx = e.clientX; ly = e.clientY; lk.setPointerCapture(lid); }; lk.onpointermove = e => { if (e.pointerId === lid) drag(e); }; lk.onpointerup = lk.onpointercancel = e => { if (e.pointerId === lid) lid = null; };
-  document.querySelectorAll('#touch button').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { b.setPointerCapture(e.pointerId); lx = e.clientX; ly = e.clientY; if (k === 'pause') return pause(); if (k === 'weapon') return selectWeapon(1); if (k === 'cards') return cardsFrom('gear'); if (k === 'use') { input.use = true; return; } if (k === 'sprint') { if (G.me.car && !G.me.car.s.nitro) { toast(nextStation(), 'RADIO'); return; } input.sprint = !input.sprint; b.classList.toggle('down', input.sprint); return; } input[k] = true; if (k === 'fire') input.fireP = true; b.classList.add('down'); }; b.onpointermove = e => { if (k === 'fire' && input.fire) drag(e); }; b.onpointerup = b.onpointercancel = () => { if (k === 'fire' || k === 'jump') { input[k] = false; b.classList.remove('down'); } }; });
+  document.querySelectorAll('#touch button').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { b.setPointerCapture(e.pointerId); lx = e.clientX; ly = e.clientY; if (k === 'pause') return pause(); if (k === 'weapon') return selectWeapon(1); if (k === 'other') return toggleWeapon(); if (k === 'cards') return cardsFrom('gear'); if (k === 'use') { input.use = true; return; } if (k === 'sprint') { if (G.me.car && !G.me.car.s.nitro) { toast(nextStation(), 'RADIO'); return; } input.sprint = !input.sprint; b.classList.toggle('down', input.sprint); return; } input[k] = true; if (k === 'fire') input.fireP = true; b.classList.add('down'); }; b.onpointermove = e => { if (k === 'fire' && input.fire) drag(e); }; b.onpointerup = b.onpointercancel = () => { if (k === 'fire' || k === 'jump') { input[k] = false; b.classList.remove('down'); } }; });
 }
 
 /* menus */
@@ -144,15 +145,22 @@ function pops(dt) {
 // The red dot: the next shot's landing point on screen. The ring is its spread.
 const dotEl = $('dot'), ringEl = dotEl.firstElementChild;
 function dot() {
-  const a = G.aim; $('cross').style.display = a ? 'none' : ''; if (!a) { dotEl.className = ''; return; } camera.updateMatrixWorld(); PV.set(a.x, a.y, a.z).project(camera); if (PV.z > 1) { dotEl.className = ''; return; }
+  const car = G.me.car, a = car ? null : G.aim; $('cross').style.display = a || car ? 'none' : ''; // no marker at all while driving
+  if (!a) { dotEl.className = ''; return; } camera.updateMatrixWorld(); PV.set(a.x, a.y, a.z).project(camera); if (PV.z > 1) { dotEl.className = ''; return; }
   dotEl.className = 'on'+(a.hot ? ' hot' : '')+(a.far ? ' far' : '')+(G.hitT > 0 ? ' hit' : ''); dotEl.style.transform = `translate(${((PV.x+1)/2*innerWidth).toFixed(1)}px,${((1-PV.y)/2*innerHeight).toFixed(1)}px)`;
   const r = a.spread*innerHeight/2/Math.tan(camera.fov*Math.PI/360); ringEl.style.display = r > 8 ? 'block' : 'none'; if (r > 8) ringEl.style.width = ringEl.style.height = (r*2).toFixed(0)+'px';
+}
+// The other weapon: a picture on the button by FIRE, or a line by the gun's name with a keyboard
+const gunName = k => { const id = weaponCard(k); return id ? Cd.CARDS[id].name.toUpperCase() : WEAPONS[k].name; }, otherBtn = document.querySelector('.t-other'); let otherKey = '';
+function other(tank) {
+  const k = tank ? -1 : otherWeapon(), id = k > 0 ? weaponCard(k) : '', n = k > 0 ? Math.floor(G.me.weapons[WEAPONS[k].id]) : '', key = k+id+n; if (key === otherKey) return; otherKey = key;
+  otherBtn.hidden = k < 0; set('other', k < 0 || touch ? '' : 'Q  '+gunName(k)); if (k < 0) return; const [im, b] = otherBtn.children; im.hidden = !id; if (id) { const u = artPic(Cd.CARDS[id].art); if (im.src !== u) im.src = u; } b.textContent = id ? n : 'FISTS'; otherBtn.setAttribute('aria-label', 'Switch to '+gunName(k).toLowerCase());
 }
 const pips = [...document.querySelectorAll('#tube i')]; let mapT = 0;
 function hud(dt) {
   const me = G.me, w = WEAPONS[me.w]; for (const m of G.msgs.splice(0)) m.big ? big(m.text, m.sub) : toast(m.text, m.sub); if (bigT > 0 && (bigT -= dt) <= 0) $('big').classList.remove('on');
   pips.forEach((p, i) => p.classList.toggle('on', i < G.level)); $('heat').classList.toggle('hidden-from', G.level > 0 && G.clock-G.seen > 3); set('heatname', HEAT_NAMES[G.level]); set('mayhem', G.mayhem.toLocaleString()); set('combo', G.combo > 1.2 ? 'x'+G.combo.toFixed(1) : ''); set('cash', '$'+G.cash.toLocaleString());
-  $('hp').firstChild.style.width = Math.max(0, me.hp/me.max*100)+'%'; hudCards(dt); pops(dt); $('ar').firstChild.style.width = me.armor+'%'; const tank = me.car?.type === 'tank', g = $('gun').children; g[0].textContent = tank ? 'MAIN GUN' : w.name; g[1].textContent = tank || !me.w ? '' : Math.floor(me.weapons[w.id] || 0); set('speed', me.car ? Math.round(Math.hypot(me.vx, me.vz)*3.6)+' km/h  '+STATIONS[audio.station]+(me.car.s.nitro ? `  Nitro ${Math.max(0, Math.round((me.car.nit ?? 1)*100))}%` : '') : '');
+  $('hp').firstChild.style.width = Math.max(0, me.hp/me.max*100)+'%'; hudCards(dt); pops(dt); $('ar').firstChild.style.width = me.armor+'%'; const tank = me.car?.type === 'tank', g = $('gun').children; other(tank); g[0].textContent = tank ? 'MAIN GUN' : gunName(me.w); g[1].textContent = tank || !me.w ? '' : Math.floor(me.weapons[w.id] || 0); set('speed', me.car ? Math.round(Math.hypot(me.vx, me.vz)*3.6)+' km/h  '+STATIONS[audio.station]+(me.car.s.nitro ? `  Nitro ${Math.max(0, Math.round((me.car.nit ?? 1)*100))}%` : '') : '');
   $('hurt').style.opacity = Math.min(.8, G.hurtT*2+(me.hp < me.max*.25 ? .25 : 0)); dot(); $('bust').style.display = me.busted > .1 ? 'block' : 'none'; $('bust').firstChild.style.width = me.busted*50+'%';
   const c = G.contract; set('job', c ? `${c.title}  ${Math.floor(c.time/60)}:${String(Math.floor(c.time%60)).padStart(2, '0')}\n${c.kind === 'gang' || c.kind === 'courier' ? c.n+' left. ' : ''}${c.got ? 'Deliver it to the marker' : c.text}` : '');
   let h = ''; const key = touch ? 'USE' : 'E', pl = !me.dead && placeAt(); if (me.dead) h = ''; else if (pl) h = `${key}: ${pl === 'garage' ? (me.car && !me.car.own ? 'garage, keep this car' : 'garage') : pl === 'lot' ? 'browse the car lot' : 'browse the showroom'}`; else if (me.car?.burn > 0) h = `${key}: BAIL OUT`; else if (!me.car) { if (!c && G.phones.some(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6)) { const q = G.phones.find(p => Math.hypot(p.x-me.x, p.z-me.z) < 2.6); h = `${key}: ${q.npc ? 'work for '+Cd.NPCS[q.npc].name : 'answer the phone'}`; } else if (G.cars.some(k => !k.wreck && k.hp > 0 && Math.hypot(k.x-me.x, k.z-me.z)-k.s.len*.25 < 4.2)) h = `${key}: get in`; } set('hint', h);
@@ -169,4 +177,4 @@ export function frame(dt) {
 }
 function loop(t) { requestAnimationFrame(loop); const dt = Math.min(.1, (t-last)/1000); last = t; if (body.dataset.manual || manual || G.state === 'cards') return; frame(dt); renderer.render(scene, camera); }
 requestAnimationFrame(loop);
-if (new URLSearchParams(location.search).has('debug')) window.SCC = { newPed, goal, LOOT, Cd, gain, driveOut, keepCar, openUI, closeUI, G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give: (gun, n) => { const id = Cd.IDS.find(i => Cd.CARDS[i].gun === gun); if (!Cd.S.cards[id]) Cd.addCard(id); Cd.wear(id); give(gun, n); }, newCar, explode, crime, cool, selectWeapon, respawn, restart, look, start, spawnPlayer, drop, pause, renderer };
+if (new URLSearchParams(location.search).has('debug')) window.SCC = { toggleWeapon, otherWeapon, newPed, goal, LOOT, Cd, gain, driveOut, keepCar, openUI, closeUI, G, W, input, frame, render: () => renderer.render(scene, camera), info: renderer.info, give: (gun, n) => { const id = Cd.IDS.find(i => Cd.CARDS[i].gun === gun); if (!Cd.S.cards[id]) Cd.addCard(id); Cd.wear(id); give(gun, n); }, newCar, explode, crime, cool, selectWeapon, respawn, restart, look, start, spawnPlayer, drop, pause, renderer };

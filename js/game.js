@@ -55,9 +55,14 @@ export function spawnPlayer(x, z) {
   Object.assign(me, { x, z, y: .15, vx: 0, vy: 0, vz: 0, hp: me.max, armor: 0, dead: false, down: 0, car: null, busted: 0, deadT: 0 }); me.m.root.visible = true; me.m.body.rotation.set(0, 0, 0);
 }
 export function give(id, n) { S.ammo[id] = Math.min(9999, Math.round((S.ammo[id] || 0)+n)); save(); }
+const usable = k => !!WEAPONS[k] && (k === 0 || holds(k) && me.weapons[WEAPONS[k].id] > 0);
+// The weapon the toggle goes to: the last one used, or if that is gone the best of the rest. -1 if there is nothing else.
+export function otherWeapon() { if (me.prev !== undefined && me.prev !== me.w && usable(me.prev)) return me.prev; for (let k = WEAPONS.length-1; k >= 0; k--) if (k !== me.w && usable(k)) return k; return -1; }
+export function toggleWeapon() { const k = otherWeapon(); if (k >= 0) { selectWeapon(0, k); play('door'); } }
+export const weaponCard = k => k ? gunOf(k)?.id : null;
 export function selectWeapon(d, abs) {
-  let i = abs ?? me.w; const ok = k => WEAPONS[k] && (k === 0 || holds(k) && me.weapons[WEAPONS[k].id] > 0);
-  if (abs === undefined) do i = (i+d+WEAPONS.length)%WEAPONS.length; while (!ok(i)); if (ok(i)) { me.w = i; setGun(me.m, WEAPONS[i].id); }
+  let i = abs ?? me.w; const ok = usable;
+  if (abs === undefined) do i = (i+d+WEAPONS.length)%WEAPONS.length; while (!ok(i)); if (ok(i)) { if (i !== me.w) me.prev = me.w; me.w = i; setGun(me.m, WEAPONS[i].id); }
 }
 function removePed(p) { G.scene.remove(p.m.root); p.gone = true; }
 function hurt(p, dmg, by, kx = 0, kz = 0, how = 'SHOT') {
@@ -484,7 +489,7 @@ function die(how) { if (me.dead) return; me.dead = true; me.deadT = 0; G.how = h
 export function respawn() {
   for (const s of G.shots) G.scene.remove(s.m); G.shots = []; G.hurtT = G.hitT = G.comboT = 0; G.lastHurt = -99; G.msgs.length = G.pops.length = 0; shake.v = 0;
   const at = G.how === 'restart' ? G.home : near(G.how === 'busted' ? W.places.station : W.places.clinic, me); if (me.car) exitCar(true); if (G.contract) G.contract = null; for (const p of G.peds) if (p !== me && p.u) removePed(p); for (const c of G.cars) if (c.driver === 'law' || c.driver === 'gang') removeCar(c); if (G.heli) { G.scene.remove(G.heli.m.root); G.heli = null; }
-  if (G.how !== 'restart') G.cash = Math.floor(G.cash*(G.how === 'busted' ? .8 : .9)); if (G.own) removeCar(G.own); spawnPlayer(at[0], at[1]); me.safe = G.clock+3; Object.assign(G, { heat: 0, level: 0, mayhem: 0, combo: 1, wrecks: 0, grudge: 0, warned: false }); selectWeapon(0, 0); G.cam.yaw = 0; G.cam.pitch = -.12;
+  if (G.how !== 'restart') G.cash = Math.floor(G.cash*(G.how === 'busted' ? .8 : .9)); if (G.own) removeCar(G.own); spawnPlayer(at[0], at[1]); me.safe = G.clock+3; Object.assign(G, { heat: 0, level: 0, mayhem: 0, combo: 1, wrecks: 0, grudge: 0, warned: false }); selectWeapon(0, 0); me.prev = undefined; G.cam.yaw = 0; G.cam.pitch = -.12;
 }
 // Brand new run: traffic, street furniture, pickups and the score start again. Cards, cars and cash are yours to keep.
 export function restart() {

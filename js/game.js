@@ -1,10 +1,10 @@
 // Stone Cold Crazy: simulation. Player, traffic, crowds, law, gangs, heat, contracts.
 import * as THREE from 'three';
-import { VEH, makeVehicle, makePed, posePed, setGun, charMat, makeHeli, makePickup, PROPS } from './models.js';
+import { VEH, makeVehicle, paintVehicle, makePed, posePed, setGun, charMat, makeHeli, makePickup, PROPS } from './models.js';
 import { W, N, P, H, road, blockC, blockType, district, overlaps, resetProps, pushOut, groundY, rayWorld, los, propsNear, knock } from './world.js';
 import { puff, tracer, flashAt, boomFx, shake } from './fx.js';
 import { play, engine, siren, audio } from './audio.js';
-import { S, RARITY, draw, CARDS, CHASSIS, NPCS, SLOTS, GARAGE_MAX, feeFor, sum, worn, wear, addCard, addCar, loseCar, sawCar, streetGun, jobCards, sold, hooks, save } from './cards.js';
+import { S, RARITY, draw, CARDS, CHASSIS, NPCS, SLOTS, GARAGE_MAX, feeFor, sum, worn, wear, addCard, addCar, loseCar, sawCar, streetGun, jobCards, sold, hooks, save, saveSoon } from './cards.js';
 
 export const WEAPONS = [
   { id: 'fists', name: 'KNUCKLES', dmg: 22, rate: .38, range: 2.1 },
@@ -14,19 +14,19 @@ export const WEAPONS = [
   { id: 'grenade', name: 'SNOWGLOBE', dmg: 130, rate: .8, pack: 6 },
   { id: 'rocket', name: 'LAST WORD', dmg: 170, rate: 1.1, pack: 5 },
 ];
-export const HEAT = [0, 20, 70, 150, 270, 430, 640];
+export const HEAT = [0, 20, 80, 190, 350, 500, 680];
 export const HEAT_NAMES = ['ICE COLD', 'CHILLY', 'THAWING', 'RUNNING WARM', 'RED HOT', 'SCORCHING', 'STONE COLD CRAZY'];
 const UNIT = {
   cop: { f: 'law', hp: 55, gun: 'pistol', dmg: 6, rate: .85, range: 30, sp: 5.6 }, tac: { f: 'law', hp: 100, gun: 'smg', dmg: 4, rate: .2, range: 34, sp: 5.4 },
   rime: { f: 'law', hp: 160, gun: 'smg', dmg: 7, rate: .24, range: 42, sp: 5.8 },
-  magpie: { f: 'gang', hp: 50, gun: 'pistol', dmg: 6, rate: .6, range: 28, sp: 6 }, choir: { f: 'gang', hp: 80, gun: 'shotgun', dmg: 14, rate: 1.2, range: 20, sp: 5.4 },
+  magpie: { f: 'gang', hp: 50, gun: 'pistol', dmg: 6, rate: .6, range: 28, sp: 6 }, choir: { f: 'gang', hp: 80, gun: 'shotgun', dmg: 6, rate: 1.2, range: 20, sp: 5.4 },
 };
 //            cruiser tacvan apc tank heli gang
 const FORCE = [[0, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0], [2, 0, 0, 0, 0, 1], [3, 0, 0, 0, 0, 1], [2, 2, 0, 0, 1, 2], [1, 2, 1, 0, 1, 2], [0, 2, 2, 1, 1, 3]];
 const R = (a = 1, b = 0) => b+Math.random()*(a-b), pick = a => a[Math.floor(Math.random()*a.length)], cl = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = a => { a = (a+Math.PI)%(Math.PI*2); return (a < 0 ? a+Math.PI*2 : a)-Math.PI; }, dist = (a, b) => Math.hypot(a.x-b.x, a.z-b.z);
 const CARCOL = ['#c4553f', '#e0b14e', '#4f8f9c', '#dcd6c8', '#7a9a6a', '#8a6fb0', '#5a6f86', '#d98aa0'];
-export const G = { peds: [], cars: [], shots: [], pickups: [], heli: null, scene: null, heat: 0, level: 0, seen: 0, seenPos: null, clock: 0, mayhem: 0, combo: 1, comboT: 0, best: 0, cash: 200, wrecks: 0, state: 'menu', contract: null, done: 0, msgs: [], cam: { yaw: 0, pitch: -.15 }, aimAt: null, quality: 1 };
+export const G = { peds: [], cars: [], shots: [], pickups: [], heli: null, scene: null, heat: 0, level: 0, seen: 0, clock: 0, mayhem: 0, combo: 1, comboT: 0, best: 0, cash: 200, wrecks: 0, state: 'menu', contract: null, done: 0, msgs: [], cam: { yaw: 0, pitch: -.15 }, quality: 1 };
 Object.defineProperty(G, 'cash', { get: () => S.cash, set: v => { S.cash = Math.max(0, Math.round(v)); save(); } }); // money lives in the save
 G.pops = []; G.st = {}; G.gun = {}; G.got = []; G.own = null;
 // What the worn cards add up to, per gun in hand, and the same for the garage car that is out
@@ -37,9 +37,10 @@ export function recalc() {
 }
 hooks.change = recalc;
 const holds = k => k === 0 || Object.values(G.gun).some(g => g && g.gun === WEAPONS[k]?.id), gunOf = k => Object.values(G.gun).find(g => g && g.gun === WEAPONS[k].id);
-function tune(c) { const b = VEH[c.type], t = sum(c.own.parts), f = c.hp/c.s.hp; c.s = { ...b, acc: b.acc*(1+t.acc), top: b.top*(1+t.top), grip: b.grip*(1+t.grip), hp: b.hp*(1+t.hull), ice: t.ice, ram: t.ram, nitro: t.nitro, mend: t.mend, luck: t.luck }; c.hp = f*c.s.hp; }
+export const OWN_HULL = 1.5; // your own car is built to last longer than one off the street
+function tune(c) { const b = VEH[c.type], t = sum(c.own.parts), f = c.hp/c.s.hp; c.s = { ...b, acc: b.acc*(1+t.acc), top: b.top*(1+t.top), grip: b.grip*(1+t.grip), hp: b.hp*(OWN_HULL+t.hull), ice: t.ice, ram: t.ram, nitro: t.nitro, mend: t.mend, luck: t.luck }; c.hp = f*c.s.hp; }
 export const input = { f: 0, s: 0, sprint: false, jump: false, fire: false, fireP: false, aim: false, use: false, horn: false };
-let me, spawnT = 0, forceT = 0, stuckT = 0, idleCam = 0, revT = 0; const ray = { t: 0, o: null, kind: '' };
+let me, spawnT = 0, forceT = 0, idleCam = 0, revT = 0; const ray = { t: 0, o: null, kind: '' };
 const say = (text, big, sub) => G.msgs.push({ text, big, sub });
 export const near = (list, o) => list.reduce((a, b) => Math.hypot(a[0]-o.x, a[1]-o.z) <= Math.hypot(b[0]-o.x, b[1]-o.z) ? a : b);
 const vol = e => cl(1.1-dist(e, me)/90, 0, 1);
@@ -52,7 +53,7 @@ export function newPed(kind, x, z, ai = 'walk') {
 }
 export function spawnPlayer(x, z) {
   if (!me) { me = newPed('player', x, z, 'me'); G.me = me; me.w = 0; recalc(); }
-  Object.assign(me, { x, z, y: .15, vx: 0, vy: 0, vz: 0, hp: me.max, armor: 0, dead: false, down: 0, car: null, busted: 0, deadT: 0 }); me.m.root.visible = true; me.m.body.rotation.set(0, 0, 0);
+  Object.assign(me, { x, z, y: .15, vx: 0, vy: 0, vz: 0, hp: me.max, armor: 0, dead: false, down: 0, car: null, busted: 0, deadT: 0, cd: 0 }); me.m.root.visible = true; me.m.body.rotation.set(0, 0, 0);
 }
 export function give(id, n) { S.ammo[id] = Math.min(9999, Math.round((S.ammo[id] || 0)+n)); save(); }
 const usable = k => !!WEAPONS[k] && (k === 0 || holds(k) && me.weapons[WEAPONS[k].id] > 0);
@@ -71,27 +72,27 @@ function hurt(p, dmg, by, kx = 0, kz = 0, how = 'SHOT') {
     if (G.state !== 'play') return; G.hurtT = .35; G.lastHurt = G.clock; dmg *= 1-G.st.armor; const a = Math.min(me.armor, dmg*.7); me.armor -= a; me.hp -= dmg-a; if (me.hp <= 0) die('wasted'); return;
   }
   p.hp -= dmg; puff(p.x, p.y+1.2, p.z, { n: 4, color: ['#f4fafc', '#d9542b'], sp: 2.5, size: .1, life: .4 });
-  if (by === me) { if (p.f === 'law') { crime(6); p.angry = true; } else if (p.f === 'gang') { G.grudge = G.clock+60; crime(2); } else crime(5); }
+  if (by === me) { if (p.f === 'law') { crime(Math.min(6, dmg/4)); p.angry = true; } else if (p.f === 'gang') { G.grudge = G.clock+60; crime(2); } else crime(5); }
   if (p.f === 'civ') panic(p, 22);
   if (p.hp <= 0) {
     p.dead = true; p.t = 0; p.down = .01; p.vx = kx; p.vz = kz; p.vy = 2+Math.min(7, Math.hypot(kx, kz)*.35); p.y += .05;
     if (p.f !== 'civ' || R() < .5) drop('cash', p.x, p.z, p.f === 'civ' ? R(30, 5) : R(90, 30));
     if (p.u && R() < .35) drop(p.u.gun, p.x+.7, p.z, WEAPONS.find(w => w.id === p.u.gun).pack*.5, false, streetGun(p.u.gun)); else if (p.u && R() < .4) drop('ammo', p.x+.7, p.z, 1);
     if (R() < (LOOT[p.f] || 0)*(1+(G.st.luck || 0))) drop('card', p.x-.8, p.z+.3, 1, false, draw(1+(G.st.luck || 0)));
-    if (by === me) { if (p.f === 'law') { crime(22); mayhem(150, p, how === 'SHOT' ? 'LAW DOWN' : how); } else if (p.f === 'gang') { crime(5); mayhem(120, p, how === 'SHOT' ? 'GANGSTER DOWN' : how); if (G.contract?.kind === 'gang' && dist(p, G.contract) < 70) G.contract.n--; } else { crime(13); mayhem(40, p, how); } }
+    if (by === me) { if (p.f === 'law') { crime(15); mayhem(150, p, how === 'SHOT' ? 'LAW DOWN' : how); } else if (p.f === 'gang') { crime(5); mayhem(120, p, how === 'SHOT' ? 'GANGSTER DOWN' : how); if (G.contract?.kind === 'gang' && p.kind === G.contract.g && (p.job === G.contract || dist(p, G.contract) < 70)) G.contract.n--; } else { crime(13); mayhem(40, p, how); } }
   }
 }
 function panic(c, r) { for (const p of G.peds) if (p.f === 'civ' && !p.dead && dist(p, c) < r) { p.ai = 'flee'; p.t = R(9, 5); p.from = { x: c.x, z: c.z }; } }
 export function crime(n) {
-  if (G.state !== 'play') return; G.heat = Math.min(760, G.heat+n*(1-(G.st.chill || 0))); const l = HEAT.findLastIndex(h => G.heat >= h);
-  if (l > G.level) { G.level = l; G.seen = G.clock; say(HEAT_NAMES[l], false, 'HEAT RISING'); play('heat'); forceT = Math.min(forceT, 1.5); } else if (G.level) G.seen = Math.max(G.seen, G.clock-4);
+  if (G.state !== 'play') return; G.heat = Math.min(950, G.heat+n*(1-(G.st.chill || 0))); const l = HEAT.findLastIndex(h => G.heat >= h); G.peak = Math.max(G.peak || 0, l);
+  if (l > G.level) { if (!G.level) { G.met = false; G.wantT = G.clock; } G.level = l; G.seen = G.clock; say(HEAT_NAMES[l], false, 'HEAT RISING'); play('heat'); forceT = Math.min(forceT, 1.5); } else if (G.level) G.seen = Math.max(G.seen, G.clock-4);
 }
 // Points, and the number that flies off whatever earned them. Quick repeats of the same thing in one place add up in one number.
 function mayhem(n, at, label) {
-  const got = Math.round(n*G.combo*(1+G.level*.25)); G.mayhem += got; const x = at.x, y = (at.y || 0)+2, z = at.z, l = G.pops.findLast(q => q.label === label && q.t < .3 && Math.hypot(q.x-x, q.z-z) < 5 && q.at === at);
+  const got = label === 'JOB DONE' ? n : Math.round(n*G.combo*(1+G.level*.25)); G.mayhem += got; const x = at.x, y = (at.y || 0)+2, z = at.z, l = G.pops.findLast(q => q.label === label && q.t < .3 && Math.hypot(q.x-x, q.z-z) < 5 && q.at === at);
   if (l) { l.n += got; l.t = Math.min(l.t, .05); } else { G.pops.push({ x, y, z, n: got, label, at, t: 0 }); if (G.pops.length > 16) G.pops.shift(); }
-  G.combo = Math.min(10, G.combo+.25); G.comboT = 5; }
-export function cool(full) { G.level = full ? 0 : Math.max(0, G.level-1); G.heat = HEAT[G.level]; G.seen = G.clock; play('cool'); say(HEAT_NAMES[G.level], false, 'COOLING OFF'); }
+  if (label !== 'CRASH') G.combo = Math.min(10, G.combo+.25); G.comboT = 5; } // bumping traffic keeps a streak going, but does not build one
+export function cool(full) { G.level = full ? 0 : Math.max(0, G.level-1); G.heat = HEAT[G.level]; G.seen = G.clock; if (!G.level) for (const p of G.peds) if (p.f === 'law') { p.angry = false; p.tg = null; p.tt = 0; } play('cool'); say(HEAT_NAMES[G.level], false, 'COOLING OFF'); }
 
 /* ---------------------------------------------------------------- cars */
 export function newCar(type, x, z, h, o = {}) {
@@ -139,24 +140,26 @@ function move(c, dt) {
     const k = PROPS[p.type].hard; knock(p, c.vx, c.vz); const lose = Math.min(.6, k*.16/c.s.mass); c.vx *= 1-lose; c.vz *= 1-lose; play('crash', vol(c)*.5); puff(p.x, 1, p.z, { n: 5, color: ['#f4fafc', '#a97a45'], sp: 4, size: .15 }); if (c === me.car) { const snow = p.type === 'snowman'; mayhem(5, p, snow ? 'SNOWMAN' : 'SMASH'); if (snow) { G.snowmen = (G.snowmen || 0)+1; mayhem(50, p, 'SNOWMAN'); } }
   });
   const gy = groundY(c.x, c.z);
-  if (c.y <= gy+.12 && c.vy <= .5) { if (gy > c.y+.005) c.vy = Math.min(13, (gy-c.y)/dt); else if (c.y-gy > .1) c.vy = 0; else c.vy = 0; c.y = gy; if (c.vy > 0) c.rise = c.vy; c.vy = 0; if (c.airT > .35) { play('crash', vol(c)*.5); puff(c.x, c.y+.2, c.z, { n: 8, color: '#f0f7fa', sp: 5, size: .3, life: .5 }); if (c === me.car && c.airT > .7) { mayhem(c.airT*150, c, 'BIG AIR'); say('AIR '+c.airT.toFixed(1)+'s', false, 'STUNT'); } } c.airT = 0; c.was = gy; }
+  if (c.y <= gy+.12 && c.vy <= .5) { if (gy > c.y+.005) c.vy = Math.min(13, (gy-c.y)/dt); else if (c.y-gy > .1) c.vy = 0; else c.vy = 0; c.y = gy; if (c.vy > 0) c.rise = c.vy; c.vy = 0; if (c.airT > .35) { play('crash', vol(c)*.5); puff(c.x, c.y+.2, c.z, { n: 8, color: '#f0f7fa', sp: 5, size: .3, life: .5 }); if (c === me.car && c.airT > .7) { const tip = Math.round(c.airT*4)*10; mayhem(c.airT*150, c, 'BIG AIR'); G.cash += tip; say('AIR '+c.airT.toFixed(1)+'s  +$'+tip, false, 'STUNT'); } } c.airT = 0; c.was = gy; }
   else { if (!c.airT && c.rise) { c.vy = Math.min(12, c.rise); c.rise = 0; } c.airT = (c.airT || 0)+dt; c.vy -= 20*dt; c.y += c.vy*dt; if (c.y < gy) c.y = gy; }
   if (gy === .15 || gy === 0) c.rise = c.airT ? c.rise : 0;
 }
+const blame = (c, by) => { c.by = by; c.byT = G.clock; }; // who gets the credit if it burns out soon
 function carHurt(c, d, by) {
   if (c.gone || c.wreck) return; c.hp -= d; if (by === me && c.driver && c.driver !== 'me') { crime(c.s.law ? 6 : 2); if (c.driver === 'civ') { c.scared = 8; } }
-  if (by === me) c.by = me; if (c.hp <= 0 && !c.burn) { c.burn = c === me.car ? 4 : 2.5; if (c === me.car) say('BAIL OUT!', false, 'SHE\'S GONNA BLOW'); }
+  if (by === me) blame(c, me); if (c.hp <= 0 && !c.burn) { c.burn = c === me.car ? 4 : 2.5; if (c === me.car) say('BAIL OUT!', false, 'SHE\'S GONNA BLOW'); }
 }
 function wreck(c) {
+  if (G.clock-c.byT > 10) c.by = null;
   c.wreck = true; c.t = 0; c.burn = 0; for (const m of [c.m.body, c.m.detail, c.m.turret, ...c.m.wheels]) if (m) m.material = charMat; if (c.m.siren) c.m.siren.forEach(s => s.visible = false);
-  if (c.by === me) { crime(c.s.law ? 25 : 14); mayhem(c.type === 'tank' ? 2500 : c.s.law ? 400 : 200, c, c.type === 'tank' ? 'TANK WRECKED' : 'WRECKED'); G.wrecks++; if (c.driver === 'gang' && G.contract?.kind === 'gang') G.contract.n--; } if (c === me.car) { exitCar(true); hurt(me, 85, null); }
+  if (c.by === me) { crime(c.s.law ? 25 : 14); mayhem(c.type === 'tank' ? 2500 : c.s.law ? 400 : 200, c, c.type === 'tank' ? 'TANK WRECKED' : 'WRECKED'); G.wrecks++; drop('cash', c.x+2.5, c.z, c.s.law ? R(120, 60) : R(70, 35)); if (c.driver === 'gang' && G.contract?.kind === 'gang' && c.unit === G.contract.g) G.contract.n--; } if (c === me.car) { exitCar(true); hurt(me, 85, null); }
   if (c.own) { loseCar(c.own.id); if (c === G.own) G.own = null; say('YOUR '+c.s.name.toUpperCase()+' IS GONE', false, 'ITS CARDS ARE SAFE'); c.own = null; }
   c.driver = null; c.vy = 6; c.y += .2; explode(c.x, c.y, c.z, 7, 90, c.by);
 }
 export function explode(x, y, z, r, dmg, by) {
   boomFx(x, y, z, r); const c = { x, z }; play('boom', cl(1.2-dist(c, me)/140, .1, 1)); shake.v = Math.max(shake.v, cl(1-dist(c, me)/50, 0, .8)); if (by === me) crime(8);
   for (const p of G.peds) { const d = dist(p, c); if (d < r && Math.abs(p.y-y) < r && !(p === me && me.car)) { const k = 1-d/r; hurt(p, dmg*(.35+k)*(p === me && by && by !== me ? .4 : 1), by, (p.x-x)/(d+.5)*k*14, (p.z-z)/(d+.5)*k*14, 'BLOWN UP'); } }
-  for (const q of G.cars) { const d = dist(q, c); if (d < r+1.5 && d > .01) { const k = 1-d/(r+1.5); if (!q.wreck) { q.by = by; carHurt(q, dmg*(.4+k)*1.1, by); } q.vx += (q.x-x)/d*k*12/q.s.mass; q.vz += (q.z-z)/d*k*12/q.s.mass; q.spin += R(3, -3)*k/q.s.mass; if (q.s.mass < 3) { q.y += .2; q.vy = 5*k; } } }
+  for (const q of G.cars) { const d = dist(q, c); if (d < r+1.5 && d > .01) { const k = 1-d/(r+1.5); if (!q.wreck) { blame(q, by); carHurt(q, dmg*(.4+k)*1.1, by); } q.vx += (q.x-x)/d*k*12/q.s.mass; q.vz += (q.z-z)/d*k*12/q.s.mass; q.spin += R(3, -3)*k/q.s.mass; if (q.s.mass < 3) { q.y += .2; q.vy = 5*k; } } }
   if (G.heli && Math.hypot(G.heli.x-x, G.heli.y-y, G.heli.z-z) < r+3) { G.heli.hp -= dmg*1.6; G.heli.by = by; }
   propsNear(x, z, r, p => knock(p, (p.x-x)*3, (p.z-z)*3)); panic(c, 45);
 }
@@ -195,7 +198,7 @@ export function camDir() { const c = Math.cos(G.cam.pitch); return cd.set(Math.s
 const ASSIST = [{ bend: 0, cone: 0, pull: 0, drag: 1 }, { bend: .04, cone: .13, pull: 2, drag: .75 }, { bend: .12, cone: .5, pull: 5.5, drag: .55 }];
 let lock = null;
 function gunNow() { const base = WEAPONS[me.w], gs = me.w ? gunOf(me.w)?.st || G.st : G.st; return { gs, w: me.w ? { ...base, dmg: base.dmg*(1+gs.dmg), rate: base.rate/(1+gs.rate), spread: (base.spread || 0)*(1-gs.steady) } : { ...base, dmg: base.dmg*(1+gs.melee) } }; }
-const hostile = o => !!o && (o === G.heli || (o.isPed ? !o.dead && (o.f === 'law' ? G.level > 0 || o.angry : o.f === 'gang' && (o.ai === 'hunt' || G.grudge > G.clock)) : !o.wreck && o.hp > 0 && (o.driver === 'gang' || o.driver === 'law' && G.level > 0)));
+const hostile = o => !!o && (o === G.heli || (o.isPed ? !o.dead && (o.f === 'law' ? G.level > 0 || o.angry : o.f === 'gang' && (o.ai === 'hunt' || G.level > 1 || G.grudge > G.clock)) : !o.wreck && o.hp > 0 && (o.driver === 'gang' || o.driver === 'law' && G.level > 0)));
 // Best target within `cone` of the view: hostile, in range, and with nothing solid in the way. The current one is a little sticky.
 function findTarget(cone, d, range, ox, oy, oz) {
   const cp = G.camera.position, found = []; const test = (o, h, r) => {
@@ -218,9 +221,9 @@ function aimShot() {
 }
 // Once a frame: the dot, and the pull toward a target
 function updateAim(dt) {
-  G.aim = null; if (me.dead || me.down > 0) return; const a = aimShot(), A = ASSIST[G.assist ?? 1]; if (!a) return; a.hot = hostile(a.o); G.aim = a;
-  if (!A.pull || idleCam < .12 || !(input.fire || input.aim) || me.w === 4) return; const t = findTarget(A.cone, camDir().clone(), WEAPONS[me.w].range || 120, me.x, me.y+(me.car ? me.car.s.h*.8 : 1.32), me.z); if (!t) return;
-  const c = G.camera.position, x = t.x-c.x, y = t.y-c.y, z = t.z-c.z, k = 1-Math.exp(-A.pull*dt); G.cam.yaw = wrap(G.cam.yaw+wrap(Math.atan2(x, z)-G.cam.yaw)*k); if (me.car?.type !== 'tank') G.cam.pitch = cl(G.cam.pitch+(Math.atan2(y, Math.hypot(x, z))-G.cam.pitch)*k, -1.1, .75);
+  const tank = me.car?.type === 'tank'; G.aim = null; if (me.dead || me.down > 0) return; const a = aimShot(), A = ASSIST[G.assist ?? 1]; if (!a) return; a.hot = hostile(a.o); G.aim = a;
+  if (!A.pull || idleCam < .12 || !(input.fire || input.aim) || me.w === 4 && !tank) return; const t = findTarget(A.cone, camDir().clone(), tank ? 120 : WEAPONS[me.w].range || 120, me.x, me.y+(me.car ? me.car.s.h*.8 : 1.32), me.z); if (!t) return;
+  const c = G.camera.position, x = t.x-c.x, y = t.y-c.y, z = t.z-c.z, k = 1-Math.exp(-A.pull*dt); G.cam.yaw = wrap(G.cam.yaw+wrap(Math.atan2(x, z)-G.cam.yaw)*k); if (!tank) G.cam.pitch = cl(G.cam.pitch+(Math.atan2(y, Math.hypot(x, z))-G.cam.pitch)*k, -1.1, .75);
 }
 function fire() {
   const { w, gs } = gunNow(), car = me.car, d = camDir().clone(); me.aimT = 1;
@@ -231,10 +234,10 @@ function fire() {
     if (car) return; play('swing'); me.punch = .25; const t = G.peds.filter(p => p !== me && !p.dead && dist(p, me) < w.range && Math.abs(wrap(Math.atan2(p.x-me.x, p.z-me.z)-me.h)) < 1).sort((a, b) => dist(a, me)-dist(b, me))[0]; if (t) me.h = Math.atan2(t.x-me.x, t.z-me.z);
     if (t) { hurt(t, w.dmg, me, Math.sin(me.h)*5, Math.cos(me.h)*5, 'KNOCKOUT'); play('hit'); t.x += Math.sin(me.h)*.4; t.z += Math.cos(me.h)*.4; } else for (const c of G.cars) if (dist(c, me) < 3) { carHurt(c, 4, me); play('crash', .4); break; } return;
   }
-  if (!(me.weapons[w.id] > 0)) { play('empty'); selectWeapon(1); return; } me.weapons[w.id]--;
+  if (!(me.weapons[w.id] > 0)) { play('empty'); selectWeapon(1); return; } me.weapons[w.id]--; saveSoon();
   const { ox, oy, oz, dx, dy, dz, spread: k } = aimShot();
   flashAt(ox+dx, oy+dy, oz+dz, 30); puff(ox+dx*1.1, oy+dy, oz+dz*1.1, { n: 2, color: '#ffe08a', sp: .6, up: .3, size: .13, life: .07, g: 0 }); panic(me, 28); if (G.peds.some(p => p.f === 'civ' && !p.dead && dist(p, me) < 25)) crime(.6);
-  if (w.id === 'grenade') { shell(ox, oy, oz, dx*19, dy*19+5, dz*19, me, 'grenade', 1+gs.dmg); play('swing'); return; } if (w.id === 'rocket') { shell(ox+dx, oy, oz+dz, dx*48, dy*48, dz*48, me, 'rocket', 1+gs.dmg); play('rocket'); return; }
+  if (w.id === 'grenade') { shell(ox, oy, oz, dx*19, dy*19+5, dz*19, me, 'grenade', 1+gs.dmg); play('swing'); return; } if (w.id === 'rocket') { shell(ox, oy, oz, dx*48, dy*48, dz*48, me, 'rocket', 1+gs.dmg); play('rocket'); return; }
   play(w.id); G.cam.pitch += w.dmg*.0004; for (let i = 0; i < (w.pellets || 1); i++) bullet(ox, oy, oz, dx+R(k, -k), dy+R(k, -k), dz+R(k, -k), w.range, w.dmg, me);
 }
 const shotGeo = new THREE.BoxGeometry(.2, .2, .6), shotMat = new THREE.MeshBasicMaterial({ color: '#ffb02e' }), nadeMat = new THREE.MeshBasicMaterial({ color: '#7fd8e8' });
@@ -291,24 +294,25 @@ function exitCar(force) {
 }
 function enterCar(c) {
   if (c.driver === 'civ') { const q = doorSpot(c, -1) || me, p = newPed('civ'+Math.floor(R(12)), q.x, q.z, 'flee'); p.t = 10; p.from = me; crime(9); mayhem(50, c, 'CARJACKED'); } else if (c.driver) { const k = c.unit || 'cop'; const q = doorSpot(c, -1) || me, p = newPed(k, q.x, q.z, 'hunt'); p.angry = true; crime(c.s.law ? 20 : 4); mayhem(120, c, 'CARJACKED'); } else if (c.s.law) crime(12);
-  if (sawCar(c.type)) say(CHASSIS[c.type].name.toUpperCase(), false, 'NEW IN YOUR COLLECTION'); c.driver = 'me'; c.crew = 0; me.car = c; me.onRoof = null; me.m.root.visible = false; me.busted = 0; play('door'); say(c.s.name.toUpperCase(), false, c.own ? 'YOURS' : ''); if (G.contract?.kind === 'steal' && c === G.contract.car && !G.contract.got) { G.contract.got = true; Object.assign(G.contract, far(120, 280)); say('GET IT TO THE DROP', false, 'HOT PLATES'); }
+  if (sawCar(c.type)) say(CHASSIS[c.type].name.toUpperCase(), false, 'NEW IN YOUR COLLECTION'); c.driver = 'me'; c.crew = 0; me.car = c; me.onRoof = null; me.m.root.visible = false; play('door'); say(c.s.name.toUpperCase(), false, c.own ? 'YOURS' : ''); if (G.contract?.kind === 'steal' && c === G.contract.car && !G.contract.got) { G.contract.got = true; crime(25); Object.assign(G.contract, far(120, 280)); say('GET IT TO THE DROP', false, 'HOT PLATES'); }
 }
 // Garage, car lot or showroom door you are standing (or stopped) at
-export function placeAt() { if (me.car && Math.abs(speed(me.car)) > 3) return null; for (const k of me.car ? ['garage'] : ['garage', 'lot', 'showroom']) { const q = near(W.places[k], me); if (Math.hypot(q[0]-me.x, q[1]-me.z) < (me.car ? 6 : 4)) return k; } return null; }
+export function placeAt() { if (me.car?.leaving) { const q = near(W.places.garage, me); if (Math.hypot(q[0]-me.x, q[1]-me.z) < 9) return null; me.car.leaving = false; } if (me.car && Math.abs(speed(me.car)) > 3) return null; for (const k of me.car ? ['garage'] : ['garage', 'lot', 'showroom']) { const q = near(W.places[k], me); if (Math.hypot(q[0]-me.x, q[1]-me.z) < (me.car ? 6 : 4)) return k; } return null; }
 // Why the car you are in cannot be kept, or '' if it can
 export function cantKeep() { const c = me.car; if (!c) return 'Drive a car in to keep it.'; if (c.own) return 'This one is already yours.'; if (!CHASSIS[c.type]) return 'No government vehicles. Too much paperwork.'; if (G.contract?.car === c) return 'That one is spoken for. Finish the job.'; if (G.level) return 'Lose the heat first.'; if (S.cars.length >= GARAGE_MAX) return 'The garage is full. Sell one first.'; return S.cash < feeFor(c.type) ? 'You need $'+feeFor(c.type).toLocaleString()+' for the paperwork.' : ''; }
 export function keepCar() { if (cantKeep()) return false; const c = me.car; S.cash -= feeFor(c.type); c.own = addCar(c.type, c.color); if (G.own && G.own !== c) removeCar(G.own); G.own = c; c.parked = false; tune(c); return true; }
 export function driveOut(rec, at) {
   if (me.dead || me.car?.own === rec) return false; if (me.car) exitCar(true); if (G.own) removeCar(G.own); const q = at || near(W.places.garage, me), x = q[0], z = q[1]-4;
-  for (const c of G.cars) if (Math.hypot(c.x-x, c.z-z) < 6 && c !== G.contract?.car) removeCar(c); G.cars = G.cars.filter(c => !c.gone); const c = newCar(rec.type, x, z, Math.PI/2, { color: rec.color, own: rec }); enterCar(c); Object.assign(me, { x, z }); return true;
+  for (const c of G.cars) if (Math.hypot(c.x-x, c.z-z) < 6 && c !== G.contract?.car) removeCar(c); G.cars = G.cars.filter(c => !c.gone); const c = newCar(rec.type, x, z, Math.PI/2, { color: rec.color, own: rec }); enterCar(c); c.leaving = true; Object.assign(me, { x, z }); return true;
 }
 export function dropOwn(rec) { if (G.own?.own !== rec) return; if (me.car === G.own) exitCar(true); if (G.own) removeCar(G.own); G.cars = G.cars.filter(c => !c.gone); }
 export const buyAt = (type, color) => { const r = S.cash >= CHASSIS[type].price && addCar(type, color); if (r) G.cash -= CHASSIS[type].price; return r; };
 function use() {
-  const pl = placeAt(); if (pl && G.openPlace) return G.openPlace(pl);
+  const pl = !(me.car?.burn > 0) && placeAt(); if (pl && G.openPlace) return G.openPlace(pl);
   if (me.car) return exitCar(); if (!G.contract) for (const s of G.phones) if (dist(s, me) < 2.6) return startContract(s);
   let b = null, bd = 4.2; for (const c of G.cars) if (!c.wreck && c.hp > 0) { const d = dist(c, me)-c.s.len*.25; if (d < bd && Math.abs(c.y-me.y) < 2) { bd = d; b = c; } } if (b) enterCar(b);
 }
+const sprayFee = () => 75*Math.max(1, G.level); // the hotter you are, the more paint it takes
 function updateMe(dt) {
   me.cd = (me.cd || 0)-dt; me.aimT = Math.max(0, (me.aimT || 0)-dt*1.2); me.punch = Math.max(0, (me.punch || 0)-dt);
   if (input.use) { input.use = false; if (!me.dead && me.down <= 0) use(); }
@@ -319,9 +323,9 @@ function updateMe(dt) {
     drive(c, fwd, -str, input.jump, dt); Object.assign(me, { x: c.x, z: c.z, y: c.y, vx: c.vx, vz: c.vz, h: c.h }); const sp = speed(c); engine(true, cl(Math.abs(sp)/c.s.top+(fwd ? .12 : 0), .05, 1.1)); if (input.horn) { input.horn = false; play('horn'); for (const p of G.peds) if (p.f === 'civ' && dist(p, c) < 18 && !p.dead) { p.ai = 'flee'; p.t = 3; p.from = { x: c.x, z: c.z }; } }
     if (c.m.turret) { c.tur += cl(wrap(G.cam.yaw-c.h-c.tur), -1.8*dt, 1.8*dt); }
     idleCam += dt; revT = sp < -3 ? revT+dt : 0; if (idleCam > .9 && !input.aim && !input.fire && (sp > 3 || revT > 1.4)) { const want = revT ? c.h+Math.PI : c.h; G.cam.yaw += wrap(want-G.cam.yaw)*Math.min(1, dt*3.2); G.cam.pitch += (-.16-G.cam.pitch)*Math.min(1, dt*2); }
-    const R0 = near(W.places.respray, c); if (Math.hypot(c.x-R0[0], c.z-R0[1]) < 5 && Math.abs(sp) < 6 && (G.level || c.hp < c.s.hp*.8) && !(G.sprayT > G.clock)) { if (c.s.law) { G.sprayT = G.clock+4; say('WE DON\'T DO GOVERNMENT WORK', false, 'SNOWJOB RESPRAY'); } else if (G.cash < 150) { G.sprayT = G.clock+4; say('COME BACK WITH $150', false, 'SNOWJOB RESPRAY'); } else { G.cash -= 150; c.hp = c.s.hp; c.burn = 0; G.sprayT = G.clock+8; puff(c.x, 1, c.z, { n: 40, color: ['#2fa7b8', '#f4fafc'], sp: 6, size: .5, life: 1.2, g: 1 }); if (G.level) cool(true); } }
+    const R0 = near(W.places.respray, c); if (Math.hypot(c.x-R0[0], c.z-R0[1]) < 5 && Math.abs(sp) < 6 && (G.level || c.hp < c.s.hp*.8) && !(G.sprayT > G.clock)) { if (c.s.law) { G.sprayT = G.clock+4; say('WE DON\'T DO GOVERNMENT WORK', false, 'SNOWJOB RESPRAY'); } else if (G.cash < sprayFee()) { G.sprayT = G.clock+4; say('COME BACK WITH $'+sprayFee(), false, 'SNOWJOB RESPRAY'); } else { const fee = sprayFee(), col = pick(CARCOL.filter(q => q !== c.color)); G.cash -= fee; c.color = col; paintVehicle(c.m, col); if (c.own) c.own.color = col; save(); say('-$'+fee, false, 'RESPRAYED'); c.hp = c.s.hp; c.burn = 0; G.sprayT = G.clock+8; puff(c.x, 1, c.z, { n: 40, color: ['#2fa7b8', '#f4fafc'], sp: 6, size: .5, life: 1.2, g: 1 }); if (G.level) cool(true); } }
   } else {
-    engine(false, 0); idleCam += dt; if (me.down > 0) { me.down -= dt; me.vx *= .95; me.vz *= .95; } else {
+    engine(false, 0); input.horn = false; idleCam += dt; if (me.down > 0) { const k = Math.exp(-3.1*dt); me.down -= dt; me.vx *= k; me.vz *= k; } else {
       const y = G.cam.yaw, sn = Math.sin(y), cs = Math.cos(y); let dx = sn*fwd-cs*str, dz = cs*fwd+sn*str; const l = Math.hypot(dx, dz), sp = (input.aim ? 3 : input.sprint ? 9 : 5.6)*(1+G.st.speed); if (l > 1) { dx /= l; dz /= l; }
       if (l > .2 && idleCam > (G.touch ? .35 : 1.2) && !input.aim && !input.fire) { const a = wrap(Math.atan2(dx, dz)-y); if (Math.abs(a) < 2.4) G.cam.yaw = wrap(y+Math.sin(a)*(G.touch ? 1.5 : .6)*dt); } // drift round behind whoever is running, unless the player is looking about
       const k = Math.min(1, dt*(me.y > groundY(me.x, me.z)+.1 ? 2 : 11)); me.vx += (dx*sp-me.vx)*k; me.vz += (dz*sp-me.vz)*k; const face = input.aim || me.aimT > 0 ? y : l > .1 ? Math.atan2(dx, dz) : me.h; me.h += wrap(face-me.h)*Math.min(1, dt*12);
@@ -330,19 +334,22 @@ function updateMe(dt) {
     walkBody(me, dt); const moving = Math.hypot(me.vx, me.vz); me.phase += moving*dt*1.9; posePed(me.m, me.phase, cl(moving/6, 0, 1.1), me.punch > 0 ? 1 : me.w && (input.aim || me.aimT > 0) ? (me.w > 2 ? 2 : 1) : 0); me.m.body.rotation.x = me.down > 0 ? -1.4 : moving > 7 ? .14 : 0;
     me.m.root.position.set(me.x, me.y+(me.down > 0 ? .3 : 0), me.z); me.m.root.rotation.y = me.h;
   }
-  if (input.fire && !me.dead && me.down <= 0) fire(); input.fireP = false; if (G.clock-(G.lastHurt || 0) > 8 && me.hp < 50) me.hp = Math.min(50, me.hp+4*dt);
+  const soon = me.cd > 0 && me.cd < .15; // a click just before the gun is ready counts when it is
+  if ((input.fire || input.fireP) && !me.dead && me.down <= 0) fire(); if (!soon) input.fireP = false; if (G.clock-(G.lastHurt || 0) > 8 && me.hp < 50) me.hp = Math.min(50, me.hp+4*dt);
 }
 // Keep people outside vehicles. Fast cars are left to pedHits, which knocks them flying.
 function carsBlock(p) {
+  let hit = null;
   for (const c of G.cars) {
     if (p.onRoof === c) continue;
     const dx = p.x-c.x, dz = p.z-c.z; if (dx*dx+dz*dz > 25 || Math.abs(c.y-p.y) > 1.5 || c.vx*c.vx+c.vz*c.vz > 16) continue;
     const s = Math.sin(c.h), k = Math.cos(c.h), f = dx*s+dz*k, l = dx*k-dz*s, of = c.s.len/2+p.r-Math.abs(f), ol = c.s.wid/2+p.r-Math.abs(l); if (of <= 0 || ol <= 0) continue;
-    if (ol < of) { const q = Math.sign(l || 1)*ol; p.x += k*q; p.z -= s*q; } else { const q = Math.sign(f || 1)*of; p.x += s*q; p.z += k*q; }
+    if (ol < of) { const q = Math.sign(l || 1)*ol; p.x += k*q; p.z -= s*q; hit = { x: k*Math.sign(q), z: -s*Math.sign(q) }; } else { const q = Math.sign(f || 1)*of; p.x += s*q; p.z += k*q; hit = { x: s*Math.sign(q), z: k*Math.sign(q) }; }
   }
+  return hit;
 }
 function walkBody(p, dt) {
-  const nx = p.x+p.vx*dt, nz = p.z+p.vz*dt; if (groundY(nx, nz) <= p.y+.65) { p.x = nx; p.z = nz; } carsBlock(p); p.wall = pushOut(p, p.r, p.y); let g = groundY(p.x, p.z);
+  const nx = p.x+p.vx*dt, nz = p.z+p.vz*dt; if (groundY(nx, nz) <= p.y+.65) { p.x = nx; p.z = nz; } const car = carsBlock(p), n = pushOut(p, p.r, p.y); p.wall = n ? { x: n.x, z: n.z } : car; let g = groundY(p.x, p.z);
   if (p.onRoof) { const c = p.onRoof, dx = p.x-c.x, dz = p.z-c.z, s = Math.sin(c.h), k = Math.cos(c.h); if (c.gone || Math.abs(dx*s+dz*k) > c.s.len/2+p.r || Math.abs(dx*k-dz*s) > c.s.wid/2+p.r) p.onRoof = null; else g = c.y+c.s.h; } if (p.y > g+.02 || p.vy > 0) { p.vy -= 20*dt; p.y += p.vy*dt; if (p.y <= g) { p.y = g; p.vy = 0; } } else p.y = g;
 }
 
@@ -352,19 +359,19 @@ function nextCorner(p) {
   const q = p.q; if (R() < .3) { const [di, dj, k] = [[-1, 0, 1], [0, -1, 2], [1, 0, 3], [0, 1, 0]][q.k], i = q.i+di, j = q.j+dj; if (i >= 0 && j >= 0 && i < N && j < N) { p.q = { i, j, k }; return; } } q.k = (q.k+p.side+4)%4;
 }
 function targetOf(p) { // law and gangs will happily fight each other
-  if (p.tt > G.clock && p.tg && !p.tg.dead && !p.tg.gone) return p.tg; p.tt = G.clock+1+R(); let b = p.f === 'law' ? (G.level || p.angry ? me : null) : (G.level > 1 || G.grudge > G.clock ? me : null), bd = b && !me.dead ? dist(me, p)*.55 : 1e9; if (me.dead) b = null;
+  if (p.tt > G.clock && p.tg && !p.tg.dead && !p.tg.gone) return p.tg; p.tt = G.clock+1+R(); let b = p.f === 'law' ? (G.level || p.angry ? me : null) : (p.angry || G.level > 1 || G.grudge > G.clock ? me : null), bd = b && !me.dead ? dist(me, p)*.55 : 1e9; if (me.dead) b = null;
   for (const q of G.peds) if (!q.dead && q.u && q.f !== p.f) { const d = dist(p, q); if (d < 22 && d < bd) { b = q; bd = d; } } return p.tg = b;
 }
 function updatePed(p, dt) {
   if (p.dead) {
-    p.t += dt; p.down = Math.min(1.5, p.down+dt*7); p.vy -= 20*dt; p.x += p.vx*dt; p.z += p.vz*dt; p.y += p.vy*dt; pushOut(p, .3, p.y); const g = groundY(p.x, p.z)+.15; if (p.y < g) { p.y = g; p.vy *= -.25; p.vx *= .7; p.vz *= .7; } p.m.body.rotation.x = -p.down; p.m.root.position.set(p.x, p.t > 10 ? p.y-(p.t-10)*.3 : p.y, p.z); if (p.t > 12 || dist(p, me) > 150) removePed(p); return;
+    p.t += dt; p.down = Math.min(1.5, p.down+dt*7); p.vy -= 20*dt; p.x += p.vx*dt; p.z += p.vz*dt; p.y += p.vy*dt; pushOut(p, .3, p.y); const g = groundY(p.x, p.z)+.15; if (p.y < g) { const k = Math.exp(-21*dt); p.y = g; p.vy *= -.25; p.vx *= k; p.vz *= k; } p.m.body.rotation.x = -p.down; p.m.root.position.set(p.x, p.t > 10 ? p.y-(p.t-10)*.3 : p.y, p.z); if (p.t > 12 || dist(p, me) > 150) removePed(p); return;
   }
   const d = dist(p, me); if (d > 170) return removePed(p); let vx = 0, vz = 0, sp = 1.5, face = null; p.aim = 0; p.cd -= dt;
   if (p.ai === 'flee') { sp = 6.2; const a = Math.atan2(p.x-p.from.x, p.z-p.from.z)+Math.sin(p.phase*.3)*.4; vx = Math.sin(a); vz = Math.cos(a); p.t -= dt; if (p.t <= 0) { p.ai = 'walk'; p.q = null; } }
   else if (p.u) {
     const t = targetOf(p), u = p.u;
     if (t) {
-      const td = dist(t, p), dx = (t.x-p.x)/(td || 1), dz = (t.z-p.z)/(td || 1); if (!(p.lt > G.clock)) { p.lt = G.clock+.25+R(.2); p.sees = td < 70 && los(p, t); if (p.sees && t === me && p.f === 'law' && td < 55) G.seen = G.clock; }
+      const td = dist(t, p), dx = (t.x-p.x)/(td || 1), dz = (t.z-p.z)/(td || 1); if (!(p.lt > G.clock)) { p.lt = G.clock+.25+R(.2); p.sees = td < 70 && los(p, t); if (t === me && p.f === 'law') { if (td < 90) G.met = true; if (p.sees && td < 55) G.seen = G.clock; } }
       const arrest = p.f === 'law' && t === me && G.level === 1 && !p.angry, want = arrest ? 1 : u.range*.45; sp = u.sp; face = Math.atan2(dx, dz); if (td > want || !p.sees) { vx = dx; vz = dz; if (p.wall || p.slide > G.clock) { if (p.wall) { p.slide = G.clock+.8; p.sn = { x: p.wall.x, z: p.wall.z }; } const s = p.side; vx = dx*.3-p.sn.z*s; vz = dz*.3+p.sn.x*s; if (R() < dt*.25) p.side *= -1; } } else if (!arrest) { vx = dz*p.side*.35; vz = -dx*p.side*.35; if (R() < dt*.5) p.side *= -1; }
       if (arrest) { if (td < 1.7 && !me.car && Math.hypot(me.vx, me.vz) < 6.5) { me.busted += dt*1.4; } else if (me.car && td < 3.2 && Math.abs(speed(me.car)) < 1.5) me.busted += dt*.8; }
       else if (p.sees && td < u.range) { p.aim = u.gun === 'pistol' ? 1 : 2; if (p.cd <= 0) { p.cd = u.rate*R(1.4, .8); if (u.gun === 'smg') { p.burst = (p.burst || 0)+1; if (p.burst > 5) { p.burst = 0; p.cd = 1.2; } } aiShoot(p, p.y+1.3, t, u.dmg, u.range, 1, u.gun); } }
@@ -401,7 +408,7 @@ function blocked(c) {
   for (const o of G.cars) if (o !== c && chk(o, o.s.len*.45)) return true; for (const p of G.peds) if (!p.dead && !(p === me && me.car) && chk(p, .4)) return true; return false;
 }
 function unstick(c, dt) { const v = Math.hypot(c.vx, c.vz); if (c.rev > 0) { c.rev -= dt; drive(c, -1, c.side || 1, false, dt); return true; } if (v < 1.2) { c.stuck += dt; if (c.stuck > 1.4) { c.stuck = 0; c.rev = 1.1; c.side = pick([-1, 1]); c.e = null; c.nd = undefined; c.fails = (c.fails || 0)+1; } } else c.stuck = 0; return false; }
-function unload(c, n) { for (let i = 0; i < n && c.crew > 0; i++) { c.crew--; const q = doorSpot(c, i%2 ? 1 : -1); if (!q) { c.crew++; break; } newPed(c.unit, q.x, q.z, 'hunt').cd = R(1.2, .6); } if (c.crew <= 0 && c.type !== 'tank') c.driver = null; play('door', vol(c)); }
+function unload(c, n) { if (c.hold > G.clock) return; c.hold = G.clock+.8; const had = c.crew; for (let i = 0; i < n && c.crew > 0; i++) { c.crew--; const q = doorSpot(c, i%2 ? 1 : -1); if (!q) { c.crew++; break; } const p = newPed(c.unit, q.x, q.z, 'hunt'); p.cd = R(1.2, .6); p.angry = p.f === 'gang'; } if (c.crew <= 0 && c.type !== 'tank') c.driver = null; if (c.crew < had) play('door', vol(c)); }
 function updateCar(c, dt) {
   const d = dist(c, me), m = c.m; if (c !== me.car && d > (c.driver ? 190 : 210) && !(G.contract?.car === c)) return removeCar(c);
   if (c.wreck) { c.t += dt; drive(c, 0, 0, true, dt); if (R() < dt*6 && c.t < 12) puff(c.x, c.y+1, c.z, { n: 1, color: '#2b2d33', sp: .5, up: 2, size: .5, life: 1.5, g: -1, grow: .8 }); if (c.t > 25 && d > 30) return removeCar(c); }
@@ -409,7 +416,7 @@ function updateCar(c, dt) {
     if (!c.driver) { drive(c, 0, 0, true, dt); if (c.s.law || c.unit) { c.idle += dt; if (c.idle > 25 && d > 70 && !c.parked) return removeCar(c); } }
     else if (c.driver === 'civ') { if (c.scared > 0) c.scared -= dt; const b = blocked(c) && !(c.push > 0); if (b) { c.wait = (c.wait || 0)+dt; if (c.wait > 4) { c.wait = 0; c.push = 2; play('horn', vol(c)*.6); } drive(c, speed(c) > .5 ? -1 : 0, 0, false, dt); } else { c.push = Math.max(0, (c.push || 0)-dt); if (!unstick(c, dt)) follow(c, dt, c.scared > 0 ? 24 : 11); } }
     else { // pursuit
-      const law = c.driver === 'law', hot = !me.dead && (law ? G.level > 0 : true), sees = d < 90 && (c.lt > G.clock ? c.sees : (c.lt = G.clock+.3, c.sees = los(c, me, 1.6, 1.2))); if (law && sees && d < 60 && hot) G.seen = G.clock;
+      const law = c.driver === 'law', hot = !me.dead && (law ? G.level > 0 : true), sees = d < 90 && (c.lt > G.clock ? c.sees : (c.lt = G.clock+.3, c.sees = los(c, me, 1.6, 1.2))); if (law && d < 90) G.met = true; if (law && sees && d < 45 && hot) G.seen = G.clock;
       if (!hot) follow(c, dt, 12); else { const ps = me.car ? Math.hypot(me.vx, me.vz) : 0, stopAt = me.car ? 9 : 17;
         if (c.type === 'tank') { if (d > 34 || !sees) { if (!unstick(c, dt)) follow(c, dt, 14, me); } else drive(c, 0, 0, true, dt); const a = Math.atan2(me.x-c.x, me.z-c.z); c.tur += cl(wrap(a-c.h-c.tur), -1.3*dt, 1.3*dt); c.cd -= dt; if (c.cd < 0 && sees && d < 75 && Math.abs(wrap(a-c.h-c.tur)) < .08) { c.cd = 4.2; const y = a+R(.05, -.05), T = d/60; shell(c.x+Math.sin(y)*5.4, c.y+1.95, c.z+Math.cos(y)*5.4, Math.sin(y)*60, (me.y+.8-c.y-1.95)/T+3*T, Math.cos(y)*60, c, 'shell'); } }
         else if (d < stopAt && ps < 4 && sees) { drive(c, 0, 0, true, dt); if (Math.hypot(c.vx, c.vz) < 2.5) { if (G.peds.filter(p => p.u && !p.dead).length < 14) unload(c, 4); } }
@@ -426,7 +433,7 @@ function carHits() {
   const A = G.cars; for (let i = 0; i < A.length; i++) for (let j = i+1; j < A.length; j++) {
     const a = A[i], b = A[j], dx = b.x-a.x, dz = b.z-a.z, rr = (a.s.len+b.s.len)/2; if (dx*dx+dz*dz > rr*rr || Math.abs(a.y-b.y) > 1.6) continue;
     for (const p of [.3, -.3]) for (const q of [.3, -.3]) { const ax = a.x+Math.sin(a.h)*a.s.len*p, az = a.z+Math.cos(a.h)*a.s.len*p, bx = b.x+Math.sin(b.h)*b.s.len*q, bz = b.z+Math.cos(b.h)*b.s.len*q; let nx = bx-ax, nz = bz-az; const d = Math.hypot(nx, nz), r = (a.s.wid+b.s.wid)*.54; if (d >= r || d < .01) continue; nx /= d; nz /= d; const ma = a.s.mass, mb = b.s.mass, t = ma+mb, o = r-d; a.x -= nx*o*mb/t; a.z -= nz*o*mb/t; b.x += nx*o*ma/t; b.z += nz*o*ma/t;
-      const rv = (b.vx-a.vx)*nx+(b.vz-a.vz)*nz; if (rv < 0) { const J = -rv*1.3/t; a.vx -= nx*J*mb; a.vz -= nz*J*mb; b.vx += nx*J*ma; b.vz += nz*J*ma; a.spin += cl((nx*Math.cos(a.h)-nz*Math.sin(a.h))*-p*J*mb*.5, -2.5, 2.5); b.spin += cl((nx*Math.cos(b.h)-nz*Math.sin(b.h))*q*J*ma*.5, -2.5, 2.5); if (-rv > 4) { const mine = a === me.car || b === me.car; if (mine) { const other = a === me.car ? b : a; other.by = me; if (me.car.s.ram) carHurt(other, -rv*me.car.s.ram*1.6, me); if (other.driver && other.driver !== 'me') { crime(other.s.law ? 5 : 1.5); mayhem(15, other, 'CRASH'); if (other.driver === 'civ') other.scared = 5; } } if (ma > 8 && -rv > 4) carHurt(b, 90, a === me.car ? me : null); if (mb > 8 && -rv > 4) carHurt(a, 90, b === me.car ? me : null); } crash(a, -rv*mb/t*1.5); crash(b, -rv*ma/t*1.5); } }
+      const rv = (b.vx-a.vx)*nx+(b.vz-a.vz)*nz; if (rv < 0) { const J = -rv*1.3/t; a.vx -= nx*J*mb; a.vz -= nz*J*mb; b.vx += nx*J*ma; b.vz += nz*J*ma; a.spin += cl((nx*Math.cos(a.h)-nz*Math.sin(a.h))*-p*J*mb*.5, -2.5, 2.5); b.spin += cl((nx*Math.cos(b.h)-nz*Math.sin(b.h))*q*J*ma*.5, -2.5, 2.5); if (-rv > 4) { const mine = a === me.car || b === me.car; if (mine) { const other = a === me.car ? b : a; blame(other, me); if (me.car.s.ram) carHurt(other, -rv*me.car.s.ram*1.6, me); if (other.driver && other.driver !== 'me') { crime(other.s.law ? 5 : 1.5); mayhem(15, other, 'CRASH'); if (other.driver === 'civ') other.scared = 5; } } if (ma > 8 && -rv > 4) carHurt(b, 90, a === me.car ? me : null); if (mb > 8 && -rv > 4) carHurt(a, 90, b === me.car ? me : null); } crash(a, -rv*mb/t*1.5); crash(b, -rv*ma/t*1.5); } }
   }
 }
 /* ------------------------------------------------------------- helicopter */
@@ -435,7 +442,7 @@ function updateHeli(dt) {
   if (e.hp <= 0) { if (!e.fall) { e.fall = 1; e.vy = 1; if (e.by === me) { crime(40); mayhem(1200, e, 'BIRD DOWN'); } } e.vy -= 9*dt; e.y += e.vy*dt; e.m.root.rotation.y += dt*7; e.m.root.rotation.z = .3; e.x += e.vx*dt; e.z += e.vz*dt; e.m.root.position.set(e.x, e.y, e.z); puff(e.x, e.y+1, e.z, { n: 2, color: ['#2b2d33', '#ff6a2e'], sp: 1, size: .6, life: 1, g: -1 }); if (e.y < rayGround(e)) { explode(e.x, Math.max(.2, e.y), e.z, 11, 160, null); G.scene.remove(e.m.root); G.heli = null; G.heliT = G.clock+25; } return; }
   const away = G.level < 4 || me.dead, a = e.t*.35, tx = away ? e.x+200 : me.x+Math.sin(a)*24+me.vx*.6, tz = away ? e.z+120 : me.z+Math.cos(a)*24+me.vz*.6; e.vx += (cl(tx-e.x, -26, 26)-e.vx)*dt*1.1; e.vz += (cl(tz-e.z, -26, 26)-e.vz)*dt*1.1; e.x += e.vx*dt; e.z += e.vz*dt; const hy = blockType(e.x, e.z) === 'D' || blockType(e.x, e.z) === 'T' ? 74 : 26; e.y += (hy-e.y)*dt*.9;
   if (away && d > 220) { G.scene.remove(e.m.root); G.heli = null; return; } e.m.root.position.set(e.x, e.y, e.z); e.m.root.rotation.set(0, Math.atan2(me.x-e.x, me.z-e.z), 0); e.m.rotor.rotation.y += dt*28; e.m.beam.visible = W.night > .3 && !away; e.m.beam.scale.y = e.y/30*1.1; e.m.beam.scale.x = e.m.beam.scale.z = e.y/30; e.m.beam.rotation.x = -Math.atan2(d, e.y);
-  if (!(e.lt > G.clock)) { e.lt = G.clock+.3; e.sees = !away && d < 90 && los(e, me, -1, 1.2); } if (e.sees) { G.seen = G.clock; e.cd -= dt; if (e.cd < 0) { e.n = (e.n || 0)+1; e.cd = e.n%9 === 0 ? 2.2 : .13; aiShoot(e, e.y-.6, me, 4, 100, .9, 'smg'); } }
+  if (!(e.lt > G.clock)) { e.lt = G.clock+.3; e.sees = !away && d < 50 && los(e, me, -1, 1.2); } if (e.sees) { G.seen = G.clock; e.cd -= dt; if (e.cd < 0) { e.n = (e.n || 0)+1; e.cd = e.n%9 === 0 ? 2.2 : .13; aiShoot(e, e.y-.6, me, 4, 100, .9, 'smg'); } }
 }
 const rayGround = e => W.colliders.some(c => e.x > c.x0 && e.x < c.x1 && e.z > c.z0 && e.z < c.z1 && e.y < c.h) ? 1e3 : .6;
 
@@ -459,37 +466,39 @@ function spawner(dt) {
 
 /* ------------------------------------------------------------- contracts */
 export function setupCity() {
-  G.phones = []; for (const [x, z] of W.spots) if (G.phones.every(p => Math.hypot(p.x-x, p.z-z) > 170)) G.phones.push({ x, z });
+  for (const q of W.places.clinic) drop('health', q[0], q[1], 100, true); G.phones = []; for (const [x, z] of W.spots) if (G.phones.every(p => Math.hypot(p.x-x, p.z-z) > 170)) G.phones.push({ x, z });
   const ids = Object.keys(NPCS), byHome = [...G.phones].sort((a, b) => Math.hypot(a.x-G.home[0], a.z-G.home[1])-Math.hypot(b.x-G.home[0], b.z-G.home[1])); ids.forEach((k, i) => { if (byHome[i*2]) byHome[i*2].npc = k; }); G.done = Math.min(10, S.jobs); const bs = [];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) bs.push([blockC(i), blockC(j)]);
   const kinds = ['health', 'ammo', 'armor', 'ammo', 'health', 'ammo', 'health', 'armor']; bs.forEach(([x, z], i) => { const b = blockType(x, z); if ((i*7+Math.floor(i/N)*3)%5 === 0 && b !== 'I') { const k = kinds[Math.floor(i*.618)%8]; drop(k, x+(i%4 ? 21 : -21), z+(i%3 ? 15 : -15), k === 'health' ? 60 : WEAPONS.find(w => w.id === k)?.pack || 1, true); } });
 }
-function far(min, max) { for (let t = 0; t < 60; t++) { const i = Math.floor(R(N+1)), k = Math.floor(R(N)), x = road(i), z = blockC(k), d = Math.hypot(x-me.x, z-me.z); if (d > min && d < max) return { x, z }; } return { x: 0, z: 0 }; }
+// A spot on a road between min and max away, or the nearest thing to it
+function far(min, max) { const l = []; for (let i = 0; i <= N; i++) for (let k = 0; k < N; k++) { const x = road(i), z = blockC(k), d = Math.hypot(x-me.x, z-me.z); l.push({ x, z, off: Math.max(0, min-d, d-max) }); } const ok = l.filter(q => !q.off), { x, z } = ok.length ? pick(ok) : l.reduce((a, b) => b.off < a.off ? b : a); return { x, z }; }
 let lastKind = '';
 function startContract(at) {
   const npc = at?.npc || pick(Object.keys(NPCS));
-  const kind = pick(['steal', 'courier', 'gang', 'heat'].filter(k => k !== lastKind)), pay = 400+G.done*150; lastKind = kind; let c;
-  if (kind === 'steal') { const a = far(90, 190), car = newCar(pick(['shiv', 'plow', 'hauler']), a.x+3.3, a.z, 0, { color: '#ff7fb0' }); car.parked = true; c = { title: 'HOT PLATES', text: `Boost the pink ${car.s.name}`, car, x: a.x, z: a.z, time: 150 }; }
+  const kind = pick(['steal', 'courier', 'gang', 'heat'].filter(k => k !== lastKind)), pay = Math.round((400+G.done*80)*({ heat: 1.6, gang: 1.4 }[kind] || 1)/10)*10; lastKind = kind; let c;
+  if (kind === 'steal') { const a = far(90, 190), car = newCar(pick(['shiv', 'plow', 'hauler']), a.x+3.3, a.z, 0, { color: '#ff7fb0' }); car.parked = true; c = { title: 'HOT PLATES', text: `Boost the pink ${car.s.name}`, car, x: a.x, z: a.z, time: 90 }; }
   if (kind === 'courier') c = { title: 'COLD CALL', text: 'Hit every drop before time runs out', n: 4+Math.min(4, G.done), time: 48, ...far(80, 170) };
-  if (kind === 'gang') { const a = far(80, 170), g = pick(['magpie', 'choir']), n = 5+Math.min(5, G.done); c = { title: 'BAD BLOOD', text: `Put ${n} ${g === 'magpie' ? 'Magpies' : 'Iron Choir'} on ice`, n, g, ...a, time: 150 }; S.ammo.pistol = Math.max(S.ammo.pistol || 0, 40); if (me.w === 0) selectWeapon(0, 1); }
-  if (kind === 'heat') c = { title: 'HEAT STROKE', text: 'Reach RUNNING WARM, then lose the heat', stage: 0, time: 300, x: null };
-  G.contract = { npc, pay, ...c }; G.contract.kind = kind; play('pickup'); say(c.title, true, c.text); say(NPCS[npc].offer, false, NPCS[npc].name.toUpperCase());
+  if (kind === 'gang') { const a = far(80, 170), g = pick(['magpie', 'choir']), n = 4+Math.min(4, Math.floor(G.done/3)); c = { title: 'BAD BLOOD', text: `Put ${n} ${g === 'magpie' ? 'Magpies' : 'Iron Choir'} on ice`, n, g, ...a, time: 150 }; S.ammo.pistol = Math.max(S.ammo.pistol || 0, 40); if (me.w === 0) selectWeapon(0, 1); }
+  if (kind === 'heat') c = { title: 'HEAT STROKE', goal: G.done < 8 ? 2 : 3, text: `Reach ${HEAT_NAMES[G.done < 8 ? 2 : 3]}, then lose the heat. A car and a respray help`, stage: 0, time: 300, x: null };
+  G.contract = { npc, pay, ...c }; G.contract.kind = kind; play('pickup'); say(c.title, 'start', c.text); say(NPCS[npc].offer, false, NPCS[npc].name.toUpperCase());
 }
-function endContract(ok) { const c = G.contract; G.contract = null; if (c.car && c.car !== me.car) c.car.parked = false; if (ok) { G.done = Math.min(10, G.done+1); G.cash += c.pay; mayhem(c.pay, me, 'JOB DONE'); play('win'); say('CONTRACT DONE', true, '+$'+c.pay); const npc = c.npc || 'frost'; say(NPCS[npc].done, false, NPCS[npc].name.toUpperCase()); for (const id of jobCards(npc, (G.st.luck || 0)+(me.car?.s.luck || 0))) gain(id); for (const l of sold.splice(0)) say('SOLD '+CARDS[l.id].name.toUpperCase(), false, '+$'+l.price); } else { play('lose'); say('CONTRACT BLOWN', true, c.title); } }
+function endContract(ok) { const c = G.contract; G.contract = null; if (c.car && c.car !== me.car) c.car.parked = false; if (ok) { G.done = Math.min(10, G.done+1); G.cash += c.pay; mayhem(250, me, 'JOB DONE'); play('win'); say('CONTRACT DONE', 'end', '+$'+c.pay); const npc = c.npc || 'frost'; say(NPCS[npc].done, false, NPCS[npc].name.toUpperCase()); for (const id of jobCards(npc, (G.st.luck || 0)+(me.car?.s.luck || 0))) gain(id); for (const l of sold.splice(0)) say('SOLD '+CARDS[l.id].name.toUpperCase(), false, '+$'+l.price); } else { play('lose'); say('CONTRACT BLOWN', 'end', c.title); } }
 function updateContract(dt) {
   const c = G.contract; if (!c) return; c.time -= dt; if (c.time <= 0) return endContract(false);
   if (c.kind === 'steal') { if (c.car.wreck || c.car.gone) return endContract(false); if (!c.got) { c.x = c.car.x; c.z = c.car.z; } else if (me.car === c.car && dist(me, c) < 6) { endContract(true); } }
-  if (c.kind === 'courier' && dist(me, c) < 6) { c.n--; play('pickup'); if (c.n <= 0) return endContract(true); c.time += 17; Object.assign(c, far(70, 150)); say(c.n+' TO GO'); }
-  if (c.kind === 'gang') { if (c.n <= 0) return endContract(true); if (dist(me, c) < 75) { G.grudge = G.clock+20; if (G.peds.filter(p => p.f === 'gang' && !p.dead && dist(p, c) < 70).length < Math.min(c.n, 4)) { const q = { x: c.x+R(9, -9), z: c.z+R(16, -16) }; pushOut(q, .5); newPed(c.g, q.x, q.z, 'hunt'); } } }
-  if (c.kind === 'heat') { if (c.stage === 0 && G.level >= 3) { c.stage = 1; c.text = 'Now lose the heat'; say('NOW DISAPPEAR', false, c.title); } else if (c.stage && G.level === 0) return endContract(true); }
+  if (c.kind === 'courier' && dist(me, c) < 6) { c.n--; play('pickup'); if (c.n <= 0) return endContract(true); c.time += 12; Object.assign(c, far(70, 150)); say(c.n+' TO GO'); }
+  if (c.kind === 'gang') { if (c.n <= 0) return endContract(true); const d = dist(me, c); if (d < 75) G.grudge = G.clock+20; if (d < 120 && G.peds.filter(p => p.job === c && !p.dead && !p.gone).length < Math.min(c.n, 4)) { // out of sight if at all possible
+    c.wait = (c.wait || 0)+dt; for (let t = 0; t < 6; t++) { const q = { x: c.x+R(26, -26), z: c.z+R(26, -26) }; pushOut(q, .5); const e = dist(q, me); if (e < 12 || c.wait < 4 && e < 85 && inView(q.x, q.z) && los({ x: q.x, z: q.z }, me)) continue; newPed(c.g, q.x, q.z, 'hunt').job = c; c.wait = 0; break; } } }
+  if (c.kind === 'heat') { if (c.stage === 0 && G.level >= (c.goal || 3)) { c.stage = 1; c.text = 'Now lose the heat'; say('NOW DISAPPEAR', false, c.title); } else if (c.stage && G.level === 0) return endContract(true); }
 }
 
 /* ------------------------------------------------------------- lifecycle */
-function die(how) { if (me.dead) return; me.dead = true; me.deadT = 0; G.how = how; if (how === 'wasted') { if (me.car) exitCar(true); me.m.body.rotation.x = -1.5; me.m.root.position.set(me.x, me.y+.2, me.z); play('lose'); } else play('door'); engine(false, 0); G.run = { score: G.mayhem, level: G.level, wrecks: G.wrecks, how }; G.newBest = G.mayhem > G.best; if (G.newBest) G.best = G.mayhem; G.onEnd?.(); }
+function die(how) { if (me.dead) return; me.dead = true; me.deadT = 0; G.how = how; if (how === 'wasted') { if (me.car) exitCar(true); me.m.body.rotation.x = -1.5; me.m.root.position.set(me.x, me.y+.2, me.z); play('lose'); } else play('door'); engine(false, 0); G.cash = Math.floor(G.cash*(how === 'busted' ? .8 : .9)); G.run = { score: G.mayhem, level: G.peak || 0, wrecks: G.wrecks, how }; G.newBest = G.mayhem > G.best; if (G.newBest) G.best = G.mayhem; G.onEnd?.(); }
 export function respawn() {
   for (const s of G.shots) G.scene.remove(s.m); G.shots = []; G.hurtT = G.hitT = G.comboT = 0; G.lastHurt = -99; G.msgs.length = G.pops.length = 0; shake.v = 0;
   const at = G.how === 'restart' ? G.home : near(G.how === 'busted' ? W.places.station : W.places.clinic, me); if (me.car) exitCar(true); if (G.contract) G.contract = null; for (const p of G.peds) if (p !== me && p.u) removePed(p); for (const c of G.cars) if (c.driver === 'law' || c.driver === 'gang') removeCar(c); if (G.heli) { G.scene.remove(G.heli.m.root); G.heli = null; }
-  if (G.how !== 'restart') G.cash = Math.floor(G.cash*(G.how === 'busted' ? .8 : .9)); if (G.own) removeCar(G.own); spawnPlayer(at[0], at[1]); me.safe = G.clock+3; Object.assign(G, { heat: 0, level: 0, mayhem: 0, combo: 1, wrecks: 0, grudge: 0, warned: false }); selectWeapon(0, 0); me.prev = undefined; G.cam.yaw = 0; G.cam.pitch = -.12;
+  if (G.own) removeCar(G.own); spawnPlayer(at[0], at[1]); me.safe = G.clock+3; Object.assign(G, { heat: 0, level: 0, peak: 0, mayhem: 0, combo: 1, wrecks: 0, grudge: 0, warned: false }); selectWeapon(0, 0); me.prev = undefined; G.cam.yaw = 0; G.cam.pitch = -.12;
 }
 // Brand new run: traffic, street furniture, pickups and the score start again. Cards, cars and cash are yours to keep.
 export function restart() {
@@ -497,7 +506,7 @@ export function restart() {
   for (const p of G.pickups) if (p.fixed) p.off = 0; else G.scene.remove(p.m); G.pickups = G.pickups.filter(p => p.fixed); for (const p of W.parking) p.car = null; resetProps();
   G.own = null; Object.assign(G, { snowmen: 0, sprayT: 0, heliT: 0, ds: '', dsT: 0 }); G.cam.yaw = 2.6; W.time = .77; starterCar();
 }
-export function starterCar() { newCar('shiv', G.home[0]+5, G.home[1]-3, Math.PI, { color: '#e0b14e' }).parked = true; }
+export function starterCar() { newCar('smug', G.home[0]+5, G.home[1]-3, Math.PI, { color: '#e0b14e' }).parked = true; }
 export function look(dx, dy) { if (G.aim?.hot) { const k = ASSIST[G.assist ?? 1].drag; dx *= k; dy *= k; } // the view moves slower across a target
   G.cam.yaw = wrap(G.cam.yaw-dx); G.cam.pitch = cl(G.cam.pitch-dy, -1.1, .75); idleCam = 0; }
 /* The follow camera. A padded sweep from the player back to where the camera wants to be says how far it may go. Feelers either
@@ -538,8 +547,9 @@ export function updateCamera(dt) {
 export function update(dt) {
   G.clock += dt; G.hurtT = Math.max(0, (G.hurtT || 0)-dt); G.hitT = Math.max(0, (G.hitT || 0)-dt); me.busted = Math.max(0, (me.busted || 0)-dt*.5);
   if (!me.dead) { updateMe(dt); updateAim(dt); } else { G.aim = null; { me.deadT += dt; if (me.car) drive(me.car, 0, 0, true, dt); } }
-  for (const p of G.peds) if (p !== me && !p.gone) updatePed(p, dt); for (const c of [...G.cars]) if (!c.gone) updateCar(c, dt); carHits(); pedHits(); G.peds = G.peds.filter(p => !p.gone); G.cars = G.cars.filter(c => !c.gone); updateShots(dt); updateHeli(dt); updatePickups(dt); spawner(dt); if (!me.dead) updateContract(dt);
-  if (me.busted > 2 && !me.dead) die('busted'); if ((G.comboT -= dt) <= 0) G.combo = 1; if (G.level && G.clock-G.seen > 9+G.level*2) cool(); else if (!G.level && G.heat > 0) G.heat = Math.max(0, G.heat-dt*1.2);
+  for (const p of G.peds) if (p !== me && !p.gone) updatePed(p, dt); for (const c of [...G.cars]) if (!c.gone) updateCar(c, dt); carHits(); pedHits(); const junk = G.cars.filter(c => c.wreck && !c.gone); if (junk.length > 12) removeCar(junk.reduce((a, b) => b.t > a.t ? b : a)); G.peds = G.peds.filter(p => !p.gone); G.cars = G.cars.filter(c => !c.gone); updateShots(dt); updateHeli(dt); updatePickups(dt); spawner(dt); if (!me.dead) updateContract(dt);
+  if (me.busted > 2 && !me.dead) die('busted'); if ((G.comboT -= dt) <= 0) G.combo = 1; if (G.level && !G.met && G.clock-G.wantT < 20) G.seen = Math.max(G.seen, G.clock-3); // nobody has come to look yet
+  if (G.level && G.clock-G.seen > 6+G.level) cool(); else if (!G.level && G.heat > 0) G.heat = Math.max(0, G.heat-dt*1.2);
   const ds = district(me.x, me.z); if (ds !== G.ds && (G.dsT = (G.ds2 === ds ? G.dsT : 0)+dt) > 1.2) { G.ds = ds; say(ds, false, 'NOW ENTERING'); } G.ds2 = ds;
-  let sv = 0; if (G.level) for (const c of G.cars) if (c.driver === 'law' && c.type !== 'tank') sv = Math.max(sv, 1-dist(c, me)/110); siren(Math.max(0, sv)); audio.driving = !!me.car && !me.dead;
+  let sv = 0; if (G.level) for (const c of G.cars) if (c.driver === 'law' && c.type !== 'tank') sv = Math.max(sv, 1-dist(c, me)/110); siren(Math.max(0, sv), G.heli ? cl(1-Math.hypot(G.heli.x-me.x, G.heli.y-me.y, G.heli.z-me.z)/150, 0, 1) : 0); audio.driving = !!me.car && !me.dead;
 }

@@ -246,6 +246,7 @@ const sirenGeo = new THREE.BoxGeometry(.5, .16, .28);
 const bodyMats = {};
 const tint = c => bodyMats[c] || (bodyMats[c] = new THREE.MeshLambertMaterial({ vertexColors: true, color: c }));
 export const charMat = new THREE.MeshLambertMaterial({ color: '#18181a' });
+export function paintVehicle(m, color) { m.body.material = tint(color); }
 export function makeVehicle(type, color) {
   const g = vehGeos(type), s = VEH[type], root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
   const body = new THREE.Mesh(g.body, tint(color)), detail = new THREE.Mesh(g.detail, vmat);

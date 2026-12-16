@@ -29,7 +29,7 @@ export const CARDS = {
   party_popper: C('Party Popper', 'heavy', 'common', 'popper', { ammo: .1 }, 'Not for indoor use. Not for outdoor use.', 'grenade'),
   snowglobe: C('Snowglobe', 'heavy', 'rare', 'globe', { dmg: .14, ammo: .12 }, 'A tiny village. A large regret.', 'grenade'),
   last_word: C('Last Word', 'heavy', 'epic', 'lastword', { dmg: .16 }, 'Ends arguments, and the building they were in.', 'rocket'),
-  wool_beanie: C('Wool Beanie', 'head', 'common', 'beanie', { armor: .02, speed: .01 }, 'Grandma knitted it. Grandma has a record.'),
+  wool_beanie: C('Wool Beanie', 'head', 'common', 'beanie', { armor: .04, speed: .02 }, 'Grandma knitted it. Grandma has a record.'),
   fur_hat: C('Big Fur Hat', 'head', 'common', 'fur', { hp: .08 }, 'Was a hat when you bought it, honest.'),
   hard_hat: C('Borrowed Hard Hat', 'head', 'rare', 'helm', { armor: .12 }, 'Wear one and nobody asks questions.'),
   thinking_cap: C('Thinking Cap', 'head', 'epic', 'cap', { steady: .2, luck: .12 }, 'It is mostly lead.'),
@@ -40,7 +40,7 @@ export const CARDS = {
   mittens: C('Lost Mittens', 'hands', 'common', 'gloves', { melee: .15 }, 'Both left hands.'),
   driving_gloves: C('Fingerless Gloves', 'hands', 'rare', 'gloves', { rate: .1, steady: .06 }, 'Fingers sold separately.'),
   handshake: C('Firm Handshake', 'hands', 'epic', 'gloves', { melee: .6, armor: .05 }, 'A pleasure doing business.'),
-  old_boots: C('Old Boots', 'feet', 'common', 'boots', { speed: .02 }, 'They know the way home.'),
+  old_boots: C('Old Boots', 'feet', 'common', 'boots', { speed: .04 }, 'They know the way home.'),
   getaway_sneakers: C('Getaway Trainers', 'feet', 'rare', 'boots', { speed: .09 }, 'Never been to a gym.'),
   quiet_shoes: C('Very Quiet Shoes', 'feet', 'epic', 'boots', { speed: .08, chill: .14 }, 'Pardon?'),
   loaded_dice: C('Loaded Dice', 'charm', 'common', 'dice', { luck: .1 }, 'Always seven. Suspiciously seven.'),
@@ -68,8 +68,8 @@ export const CARDS = {
 };
 export const IDS = Object.keys(CARDS), MAX = 10, STARTER = ['snubnose', 'wool_beanie', 'old_boots'];
 IDS.forEach((id, i) => { CARDS[id].no = i+1; });
-// Copies and cash to reach level n. Dearer than Valhalla's, because the street hands out gun cards too.
-const COPIES = { common: [0, 0, 2, 4, 7, 11, 16, 23, 32, 44, 60], other: [0, 0, 2, 3, 5, 7, 10, 14, 19, 26, 35] }, COST = [0, 0, 100, 200, 400, 700, 1100, 1700, 2500, 3600, 5000];
+// Copies and cash to reach level n. Jobs pay one or two cards, so a favourite tops out over a long career, not never.
+const COPIES = { common: [0, 0, 2, 2, 3, 4, 6, 8, 10, 13, 16], other: [0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 8] }, COST = [0, 0, 100, 200, 400, 700, 1100, 1700, 2500, 3600, 5000];
 
 // Chassis you can own. A chassis is not a card: it is a set of slots, and cards move freely from one to the next.
 const V = (name, where, price, slots, blurb) => ({ name, where, price, slots, blurb });
@@ -87,7 +87,7 @@ export const CHASSIS = {
   influencer: V('Brand Ambassador', 'showroom', 19000, ['engine', 'tires', 'body', 'gadget', 'gadget'], 'Leased by the minute, for the photos.'),
   trustfund: V('Trust Fund', 'showroom', 34000, ['engine', 'engine', 'tires', 'body', 'gadget', 'gadget'], 'Daddy says it builds character.'),
 };
-export const GARAGE_MAX = 8, feeFor = id => Math.round(CHASSIS[id].price*.15/10)*10;
+export const GARAGE_MAX = 8, feeFor = id => Math.round(CHASSIS[id].price*.4/10)*10, resale = c => Math.round(CHASSIS[c.type].price*.35/10)*10; // always less than the paperwork, or stealing to sell becomes the whole game
 
 // People who give work, what they deal in, and what they say
 export const NPCS = {
@@ -113,12 +113,18 @@ export function randomLook() { const o = { name: '' }; for (const k in LOOKS) o[
 const KEY = 'scc.save', int = (v, a, b) => Math.max(a, Math.min(b, Number.isFinite(+v) ? Math.floor(+v) : a));
 const blank = () => ({ v: 1, look: null, cards: {}, seen: [], fit: {}, cars: [], nextCar: 1, driven: [], cash: 200, ammo: { pistol: 40 }, npc: {}, jobs: 0, market: null, sells: [], dry: 0 });
 export let S = blank();
-let wiped = false, timer = 0; export const hooks = { change: null };
+let wiped = false, timer = 0; export const hooks = { change: null }; export let note = ''; // something to tell the player about their save
 export function saveNow() { clearTimeout(timer); timer = 0; if (wiped) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* private mode or full */ } }
-export function save() { if (!timer) timer = setTimeout(saveNow, 400); hooks.change?.(); }
+export function saveSoon() { if (!timer) timer = setTimeout(saveNow, 400); }
+export function save() { saveSoon(); hooks.change?.(); }
+// Write only what this tab has changed: an idle second tab must not put its old copy back over a newer one
+export function flush() { if (timer) saveNow(); }
+// Another tab has saved. From here on this one is out of date, and must load again before it plays on.
+export let stale = false; export function outdated() { stale = wiped = true; clearTimeout(timer); timer = 0; }
 export function wipe() { wiped = true; try { localStorage.removeItem(KEY); } catch { /* nothing to clear */ } }
 export function load() {
-  S = blank(); let d = null, raw = null; try { raw = localStorage.getItem(KEY); d = JSON.parse(raw); } catch { try { localStorage.setItem(KEY+'.bak', raw); } catch { /* ignore */ } }
+  S = blank(); let d = null, raw = null; try { raw = localStorage.getItem(KEY); } catch { note = 'This browser is blocking storage, so your progress will not be saved.'; } try { d = JSON.parse(raw); } catch { d = 'broken'; }
+  if (d && d.v !== 1) { note = 'Your saved game could not be read, so this is a new one. The old save has been kept as a backup.'; try { localStorage.setItem(KEY+'.bak', raw); } catch { /* ignore */ } }
   if (d && typeof d === 'object' && d.v === 1) {
     const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {}, arr = a => Array.isArray(a) ? a : [];
     if (d.look) S.look = cleanLook(d.look); for (const id in obj(d.cards)) if (CARDS[id]) S.cards[id] = { n: int(d.cards[id]?.n, 0, 9999), lv: int(d.cards[id]?.lv, 1, MAX) };
@@ -160,7 +166,7 @@ export function jobCards(npc, luck = 0) { const rep = S.npc[npc] || 0, risk = 1+
 /* ---------------------------------------------------- market (a mock-up) */
 const WHO = ['frostbyte_88', 'MamaMittens', 'gravel_gary', 'sled_zeppo', 'IcePickNick', 'notacop', 'DebtCollector', 'thawed_out', 'penguin.exe', 'BigSnowEnergy', 'coldcuts', 'Igloo_Iglesias'];
 const R = a => a[Math.floor(Math.random()*a.length)];
-export function newMarket() { const ids = new Set(); while (ids.size < 8) ids.add(draw(1.8)); S.market = { t: Date.now(), list: [...ids].map(id => ({ id, who: R(WHO), qty: 1+Math.floor(Math.random()*3), price: Math.max(5, Math.round(RARITY[CARDS[id].rarity].price*(.75+Math.random()*.6)/5)*5) })) }; save(); }
+export function newMarket() { const ids = new Set(); while (ids.size < 8) ids.add(draw(1.8)); S.market = { t: Date.now(), list: [...ids].map(id => ({ id, who: R(WHO), qty: 1, price: Math.max(5, Math.round(RARITY[CARDS[id].rarity].price*(.75+Math.random()*.6)/5)*5) })) }; save(); }
 export function buyCard(i) { const l = S.market.list[i]; if (!l || l.qty < 1 || S.cash < l.price) return false; S.cash -= l.price; l.qty--; addCard(l.id); return true; }
 export const spare = () => IDS.filter(id => S.cards[id]?.n > 0), askPrice = id => Math.round(RARITY[CARDS[id].rarity].price*.8/5)*5;
 export function sellCard(id) { if (!(S.cards[id]?.n > 0) || S.sells.length >= 5) return false; S.cards[id].n--; S.sells.push({ id, price: askPrice(id), left: 1+Math.floor(Math.random()*3) }); save(); return true; }

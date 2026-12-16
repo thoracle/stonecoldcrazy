@@ -2,7 +2,7 @@
 import * as Cd from './cards.js';
 import { artPic, carPic, show, hide, focus } from './preview.js';
 import { makePed, restylePed, makeVehicle, VEH, posePed } from './models.js';
-import { G, recalc, keepCar, cantKeep, driveOut, dropOwn, buyAt } from './game.js';
+import { G, OWN_HULL, recalc, keepCar, cantKeep, driveOut, dropOwn, buyAt } from './game.js';
 import { W } from './world.js';
 import { play } from './audio.js';
 const { CARDS, KINDS, RARITY, RARITIES, STATS, SLOTS, CHASSIS, NPCS, LOOKS } = Cd, $ = id => document.getElementById(id);
@@ -10,10 +10,10 @@ const el = (t, c, x, p) => { const e = document.createElement(t); if (c) e.class
 const btn = (c, x, fn, p, off) => { const b = el('button', c, x, p); b.type = 'button'; b.disabled = !!off; b.onclick = fn; return b; };
 const money = n => '$'+Math.round(n).toLocaleString(), root = $('cards'), bodyEl = $('cbody'), sheet = $('sheet');
 const UI = { tab: 'gear', place: null, slot: null, car: 0, part: null, filter: 'all', kind: '', dex: 'cards', open: false, onClose: null };
-const fmt = (s, v) => (v > 0 ? '+' : '')+(STATS[s].unit ? v.toFixed(1)+STATS[s].unit : Math.round(v*100)+'%');
+const fmt = (s, v) => (v > 0 ? '+' : '')+(STATS[s].unit ? v.toFixed(1)+STATS[s].unit : +(v*100).toFixed(Math.abs(v) < .0995 ? 1 : 0)+'%'); // small gains need the decimal, or a level looks like it did nothing
 
 export function openUI(tab, place, onClose) { UI.tab = tab || UI.tab; UI.place = place || null; UI.open = true; UI.onClose = onClose || null; UI.slot = UI.part = null; if (UI.tab === 'dealer' && !place) UI.tab = 'gear'; root.hidden = false; render(); root.querySelector('[data-tab].on')?.focus(); }
-export function closeUI() { if (!UI.open) return; if (!sheet.hidden) return closeSheet(); UI.open = false; hide(); root.hidden = true; Cd.saveNow(); UI.onClose?.(); }
+export function closeUI() { if (!UI.open) return; if (!sheet.hidden) return closeSheet(); UI.open = false; hide(); root.hidden = true; Cd.flush(); UI.onClose?.(); }
 export const uiOpen = () => UI.open;
 document.querySelectorAll('#ctabs [data-tab]').forEach(b => b.onclick = () => { UI.tab = b.dataset.tab; UI.slot = UI.part = null; closeSheet(); render(); }); $('cclose').onclick = () => { closeSheet(); closeUI(); };
 
@@ -31,9 +31,10 @@ const mark = id => { if (Cd.S.cards[id] && !Cd.S.seen.includes(id)) { Cd.S.seen.
 const deltas = (a, b) => Object.keys(STATS).map(s => [s, b[s]-a[s]]).filter(([, v]) => Math.abs(v) >= .005).sort((x, y) => Math.abs(y[1])/STATS[y[0]].max-Math.abs(x[1])/STATS[x[0]].max).slice(0, 3);
 
 /* ---------------------------------------------------------------- sheet */
-function closeSheet() { if (sheet.hidden) return; sheet.hidden = true; render(); }
+const behind = off => { bodyEl.inert = root.querySelector('header').inert = off; }; let opener = null;
+function closeSheet() { if (sheet.hidden) return; sheet.hidden = true; behind(false); UI.keep = true; render(); opener && refocus(opener); opener = null; }
 function openSheet(id) {
-  const c = CARDS[id], st = Cd.S.cards[id], r = RARITY[c.rarity], car = KINDS[c.kind].car; mark(id); sheet.hidden = false; sheet.replaceChildren(); const x = el('div', 'sh', null, sheet); x.style.setProperty('--rc', r.col); sheet.onclick = e => { if (e.target === sheet) closeSheet(); };
+  const c = CARDS[id], st = Cd.S.cards[id], r = RARITY[c.rarity], car = KINDS[c.kind].car; mark(id); if (sheet.hidden) opener = focused(); sheet.hidden = false; behind(true); sheet.replaceChildren(); const x = el('div', 'sh', null, sheet); x.style.setProperty('--rc', r.col); sheet.onclick = e => { if (e.target === sheet) closeSheet(); };
   const im = el('img', st ? '' : 'sil', null, x); im.alt = ''; im.src = artPic(c.art); const t = el('div', 'txt', null, x); el('h3', '', st ? c.name : 'Not discovered', t); el('p', 'sub', `${r.name} ${KINDS[c.kind].name.toLowerCase()}${st ? ', level '+st.lv : ''}`, t);
   if (!st) { const who = Object.values(NPCS).filter(n => n.tilt.includes(c.kind)).map(n => n.name); el('p', '', `Where to look: jobs for ${who.join(' or ') || 'anyone in town'}.${c.gun && c.rarity === 'common' ? ' Armed people on the street drop it too.' : ''}`, t); }
   else {
@@ -42,15 +43,19 @@ function openSheet(id) {
     if (n) { const b = btn('go', `Level up  ${money(n.cash)}`, () => { if (Cd.levelUp(id)) { play('win'); openSheet(id); head(); } }, a, !Cd.canLevel(id)); b.id = 'levelup'; el('p', 'hint', st.n < n.copies ? `${st.n} of ${n.copies} copies. Find ${n.copies-st.n} more to level up.` : Cd.S.cash < n.cash ? `You have the copies. You need ${money(n.cash-Cd.S.cash)} more.` : `Uses ${n.copies} copies.`, t); } else el('p', 'hint', 'Top level. Spare copies can go on the market.', t);
     if (!car) { const on = Cd.S.fit[c.kind] === id; btn('', on ? 'Take off' : 'Wear', () => { on ? Cd.takeOff(c.kind) : Cd.wear(id); play('door'); closeSheet(); }, a); } else { const at = Cd.carOf(id); el('p', 'hint', at ? `Fitted to your ${CHASSIS[at.type].name}.` : 'Fit it to a car in the Garage tab.', t); }
   }
-  btn('x', 'Close', closeSheet, t);
+  btn('x', 'Close', closeSheet, t).focus({ preventScroll: true });
 }
 
 /* -------------------------------------------------------------- screens */
-function head() { $('ccash').textContent = money(Cd.S.cash); const n = Cd.IDS.filter(Cd.canLevel).length; document.querySelectorAll('#ctabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === UI.tab); b.setAttribute('aria-selected', b.dataset.tab === UI.tab); }); $('cready').textContent = n || ''; const d = document.querySelector('#ctabs [data-tab=dealer]'); d.hidden = !['lot', 'showroom'].includes(UI.place); d.textContent = UI.place === 'lot' ? 'Car lot' : 'Showroom'; }
-function render() { if (!UI.open) return; const y = UI.keep ? bodyEl.scrollTop : 0; hide(); head(); bodyEl.replaceChildren(); bodyEl.className = 't-'+UI.tab; ({ gear, garage, dex, market, dealer })[UI.tab](bodyEl); bodyEl.scrollTop = y; UI.keep = false; }
+function head() { $('ccash').textContent = money(Cd.S.cash); const n = Cd.IDS.filter(Cd.canLevel).length; document.querySelectorAll('#ctabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === UI.tab); b.setAttribute('aria-selected', b.dataset.tab === UI.tab); }); $('cready').textContent = n || ''; const d = document.querySelector('#ctabs [data-tab=dealer]'); d.hidden = !['lot', 'showroom'].includes(UI.place); d.textContent = UI.place === 'lot' ? 'Car lot' : 'Showroom'; document.querySelector('#ctabs .on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }
+// The screens are rebuilt after every choice. Keep the keyboard where it was: on the same thing, or the nearest one like it.
+const items = () => [...bodyEl.querySelectorAll('button, select')], name = e => JSON.stringify([e.tagName, { ...e.dataset }, e.dataset.id || e.dataset.slot || e.dataset.part ? '' : e.textContent]);
+function focused() { const e = document.activeElement; return bodyEl.contains(e) ? { n: name(e), i: items().indexOf(e) } : null; }
+function refocus(f) { const l = items(), same = l.map((e, i) => [e, i]).filter(([e]) => name(e) === f.n).sort((a, b) => Math.abs(a[1]-f.i)-Math.abs(b[1]-f.i))[0]; (same?.[0] || l[Math.min(f.i, l.length-1)])?.focus({ preventScroll: true }); }
+function render() { if (!UI.open) return; const had = focused(), y = UI.keep ? bodyEl.scrollTop : 0; hide(); head(); bodyEl.replaceChildren(); bodyEl.className = 't-'+UI.tab; ({ gear, garage, dex, market, dealer })[UI.tab](bodyEl); bodyEl.scrollTop = y; UI.keep = false; if (had) refocus(had); }
 const again = () => { UI.keep = true; render(); };
 const wearing = () => ({ head: Cd.S.fit.head && CARDS[Cd.S.fit.head].art, coat: Cd.S.fit.coat && CARDS[Cd.S.fit.coat].art });
-function figure(look, cards) { const p = restylePed(makePed('player'), look, cards); posePed(p, .5, .12, 0); return p.root; }
+function figure(look, cards) { const p = restylePed(makePed('player'), look, cards); posePed(p, .5, .12, 0); p.root.userData.free = () => { for (const k in p.own) p.own[k].dispose(); }; return p.root; }
 
 function gear(b) {
   const top = el('div', 'doll', null, b), L = el('div', 'col', null, top), mid = el('div', 'hero', null, top), Rr = el('div', 'col', null, top), side = el('div', 'side', null, top);
@@ -62,7 +67,7 @@ function gear(b) {
 }
 
 const CAR_STATS = [['top', 'Top speed', 55], ['acc', 'Acceleration', 30], ['grip', 'Grip', 10], ['hp', 'Bodywork', 320]];
-function carStats(type, parts, p) { const v = VEH[type], t = parts ? Cd.sum(parts) : {}, mul = { top: t.top, acc: t.acc, grip: t.grip, hp: t.hull }, g = el('div', 'stats', null, p); for (const [k, nm, max] of CAR_STATS) { const add = v[k]*(mul[k] || 0), d = el('div', '', null, g); el('span', '', nm, d); el('b', '', Math.round((v[k]+add)*(k === 'top' ? 3.6 : k === 'grip' ? 10 : k === 'acc' ? 3 : 1))+(k === 'top' ? ' km/h' : ''), d); const b = el('i', '', null, d); el('u', '', null, b).style.width = Math.min(100, (v[k]+Math.min(0, add))/max*100)+'%'; if (add > 0) el('u', 'add', null, b).style.width = Math.min(100-v[k]/max*100, add/max*100)+'%'; } if (parts) { const ex = ['ice', 'ram', 'nitro', 'mend', 'luck'].filter(s => t[s] > .004).map(s => [s, t[s], STATS[s].max]); if (ex.length) stats(ex, p); } }
+function carStats(type, parts, p) { const v = { ...VEH[type] }; v.hp *= OWN_HULL; const t = parts ? Cd.sum(parts) : {}, mul = { top: t.top, acc: t.acc, grip: t.grip, hp: t.hull }, g = el('div', 'stats', null, p); for (const [k, nm, max] of CAR_STATS) { const add = v[k]*(mul[k] || 0), d = el('div', '', null, g); el('span', '', nm, d); el('b', '', Math.round((v[k]+add)*(k === 'top' ? 3.6 : k === 'grip' ? 10 : k === 'acc' ? 3 : 1))+(k === 'top' ? ' km/h' : ''), d); const b = el('i', '', null, d); el('u', '', null, b).style.width = Math.min(100, (v[k]+Math.min(0, add))/max*100)+'%'; if (add > 0) el('u', 'add', null, b).style.width = Math.min(100-v[k]/max*100, add/max*100)+'%'; } if (parts) { const ex = ['ice', 'ram', 'nitro', 'mend', 'luck'].filter(s => t[s] > .004).map(s => [s, t[s], STATS[s].max]); if (ex.length) stats(ex, p); } }
 function garage(b) {
   const at = UI.place === 'garage', here = at && G.me.car;
   if (here && !here.own) { const why = cantKeep(), n = el('div', 'banner', null, b); if (CHASSIS[here.type]) { const im = el('img', '', null, n); im.alt = ''; im.src = carPic(here.type, here.color); } const t = el('div', '', null, n); el('b', '', here.s.name, t); el('span', '', why || 'Keep it? We will lose the paperwork for you.', t); const k = btn('go', CHASSIS[here.type] ? 'Keep it  '+money(Cd.feeFor(here.type)) : 'Keep it', () => { if (keepCar()) { play('win'); UI.car = Cd.S.cars.length-1; render(); } }, n, !!why); k.id = 'keepcar'; }
@@ -70,8 +75,8 @@ function garage(b) {
   UI.car = Math.min(UI.car, Cd.S.cars.length-1); const rec = Cd.S.cars[UI.car], ch = CHASSIS[rec.type], wrap = el('div', 'gar', null, b), list = el('div', 'cars', null, wrap), mid = el('div', 'mid', null, wrap), side = el('div', 'side', null, wrap);
   Cd.S.cars.forEach((c, i) => { const t = btn('cartile'+(i === UI.car ? ' on' : ''), '', () => { UI.car = i; UI.part = null; again(); }, list), im = el('img', '', null, t); im.alt = ''; im.src = carPic(c.type, c.color); el('span', '', CHASSIS[c.type].name, t); if (G.own?.own === c) el('em', '', 'Out now', t); }); el('p', 'hint', `${Cd.S.cars.length} of ${Cd.GARAGE_MAX} spaces`, list);
   const v = el('div', 'hero car', null, mid); show(v, makeVehicle(rec.type, rec.color).root, 13.5, .8); el('h3', '', ch.name, mid); el('p', 'blurb', ch.blurb, mid);
-  const a = el('div', 'acts', null, mid), out = G.own?.own === rec; if (at) btn('go', out ? 'Already out' : 'Drive it', () => { if (driveOut(rec)) { closeSheet(); closeUI(); } }, a, out || G.level > 0); else el('p', 'hint', 'Visit a garage to drive this one out.', a);
-  btn('', 'Sell  '+money(ch.price*.4), e => { const k = e.currentTarget; if (!k.dataset.sure) { k.dataset.sure = 1; k.textContent = 'Sure? Sell it'; return; } dropOwn(rec); Cd.S.cash += Math.round(ch.price*.4); Cd.loseCar(rec.id); play('cash'); render(); }, a);
+  const a = el('div', 'acts', null, mid), out = G.own?.own === rec; if (at) btn('go', out ? 'Already out' : 'Drive it', () => { if (driveOut(rec)) { closeSheet(); closeUI(); } }, a, out || G.level > 0), G.level > 0 && !out && el('p', 'hint', 'Lose the heat first.', a); else el('p', 'hint', 'Visit a garage to drive this one out.', a);
+  btn('', 'Sell  '+money(Cd.resale(rec)), e => { const k = e.currentTarget; if (!k.dataset.sure) { k.dataset.sure = 1; k.textContent = 'Sure? Sell it'; setTimeout(() => { if (!k.isConnected) return; delete k.dataset.sure; k.textContent = 'Sell  '+money(Cd.resale(rec)); }, 5000); return; } dropOwn(rec); Cd.S.cash += Cd.resale(rec); Cd.loseCar(rec.id); play('cash'); render(); }, a);
   const row = el('div', 'parts', null, side); ch.slots.forEach((k, i) => { const id = rec.parts[i], s = el('button', 'slot'+(UI.part === i ? ' on' : '')+(id ? '' : ' empty'), null, row); s.type = 'button'; s.dataset.part = k; el('span', 'k', KINDS[k].name, s); if (id) { s.style.setProperty('--rc', RARITY[CARDS[id].rarity].col); const im = el('img', '', null, s); im.alt = ''; im.src = artPic(CARDS[id].art); el('span', 'n', CARDS[id].name, s); el('span', 'l', 'Level '+Cd.S.cards[id].lv, s); } else el('span', 'n', 'Empty', s); s.onclick = () => { UI.part = UI.part === i ? null : i; again(); }; });
   if (UI.part === null || UI.part >= ch.slots.length) { carStats(rec.type, rec.parts, side); el('p', 'hint', 'Cards are yours, not the car\'s. Move them between cars any time. If a car is wrecked, its cards come back to you.', side); return; }
   const i = UI.part, k = ch.slots[i], cur = rec.parts[i], now = Cd.sum(rec.parts), lock = G.level > 0 && G.state !== 'menu'; const hd = el('div', 'ph', null, side); el('h3', '', KINDS[k].name, hd); if (cur) { btn('', 'Details', () => openSheet(cur), hd); btn('', 'Remove', () => { Cd.fitPart(rec, i, null); again(); }, hd, lock); } if (lock) el('p', 'hint', 'Lose the heat before working on your car.', side);

@@ -1,5 +1,5 @@
 // Everything you hear is synthesised live with WebAudio. No samples, no recordings.
-let ac, sfx, mus, noise, eng, sir, seqTimer, step = 0, nextT = 0, song;
+let ac, sfx, mus, noise, eng, sir, rot, seqTimer, step = 0, nextT = 0, song;
 export const STATIONS = ['SLAB FM', 'PERMAFROST 88', 'RADIO OFF'];
 export const audio = { station: 0, driving: false };
 export function initAudio(v) {
@@ -15,6 +15,7 @@ function build() {
   const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
   o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 300; g.gain.value = 0; o.connect(f); o2.connect(f); f.connect(g); g.connect(sfx); o.start(); o2.start(); eng = { o, o2, f, g };
   const s = ac.createOscillator(), sg = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain(); s.type = 'triangle'; s.frequency.value = 820; l.frequency.value = .9; lg.gain.value = 260; l.connect(lg); lg.connect(s.frequency); sg.gain.value = 0; s.connect(sg); sg.connect(sfx); s.start(); l.start(); sir = sg;
+  const rn = ac.createBufferSource(), rf = ac.createBiquadFilter(), chop = ac.createGain(), rl = ac.createOscillator(), rd = ac.createGain(); rot = ac.createGain(); rn.buffer = noise; rn.loop = true; rf.type = 'lowpass'; rf.frequency.value = 260; chop.gain.value = .5; rl.frequency.value = 12; rd.gain.value = .5; rot.gain.value = 0; rl.connect(rd); rd.connect(chop.gain); rn.connect(rf); rf.connect(chop); chop.connect(rot); rot.connect(sfx); rn.start(); rl.start();
   setVolumes(vols.sound, vols.music); compose(); nextT = ac.currentTime+.1; clearInterval(seqTimer); seqTimer = setInterval(sequence, 60);
 }
 export function setVolumes(s, m) { vols = { sound: s, music: m }; if (ac) { sfx.gain.value = s*.8; mus.gain.value = m*.42; } }
@@ -63,7 +64,8 @@ export function engine(on, rev, vol = 1) {
   if (!ac) return; const t = ac.currentTime, f = 38+rev*120;
   eng.o.frequency.setTargetAtTime(f, t, .06); eng.o2.frequency.setTargetAtTime(f*.502, t, .06); eng.f.frequency.setTargetAtTime(200+rev*900, t, .08); eng.g.gain.setTargetAtTime(on ? .13*vol : 0, t, .1);
 }
-export function siren(v) { if (ac) sir.gain.setTargetAtTime(v*.07, ac.currentTime, .2); }
+// The law from afar: sirens, and the helicopter's rotor
+export function siren(v, heli = 0) { if (ac) { sir.gain.setTargetAtTime(v*.07, ac.currentTime, .2); rot.gain.setTargetAtTime(heli*.9, ac.currentTime, .2); } }
 
 /* procedural radio: each "song" is random riffs over random minor-ish changes */
 const R = n => Math.floor(Math.random()*n), hz = n => 55*2**(n/12), PENT = [0, 3, 5, 7, 10, 12, 15];

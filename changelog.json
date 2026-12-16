@@ -1,5 +1,33 @@
 [
   {
+    "version": "1.5.0",
+    "date": "2026-12-16",
+    "title": "The big tidy-up",
+    "new": [
+      "Heat builds more slowly and is easier to shake off",
+      "Cards need far fewer copies to level up",
+      "A respray paints your car a new colour, and costs more the hotter you are",
+      "Cars you own are tougher, and wrecks and big jumps pay a little cash",
+      "Clinics have a health pack outside, and the helicopter can be heard coming",
+      "Controls for phones and tablets are listed under Controls",
+      "Your free starter car is now The Smugness. Anything faster has to be earned, or borrowed"
+    ],
+    "fixed": [
+      "Job markers no longer send you to the far side of town",
+      "Police and gangs no longer get stuck behind buildings and parked cars",
+      "The Iron Choir hit far too hard, and later gang jobs grew too fast",
+      "Police stop shooting once the heat is gone",
+      "Keeping a stolen car costs more, and selling it on no longer prints money. Later jobs pay a little less, and the two hardest kinds pay extra",
+      "Quick clicks and taps always fire",
+      "A second open tab can no longer overwrite your progress",
+      "The cost of dying is taken right away, so reloading does not dodge it",
+      "The game pauses when you turn your phone upright, and messages no longer pile up on small screens",
+      "Menus and card screens work properly with a keyboard: Escape goes back",
+      "Restarting while wanted costs the same as being arrested, so it is no longer a free escape",
+      "Less battery use while paused, and smoother snow on phones"
+    ]
+  },
+  {
     "version": "1.4.1",
     "date": "2026-12-16",
     "title": "Easier to read",

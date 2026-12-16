@@ -16,6 +16,7 @@ Vanilla JavaScript and [three.js](https://threejs.org/). No build step, and no N
 | E | Get in or out, take a job, use a garage or dealer |
 | G or Tab | Cards, gear, garage, collection, market |
 | 1 to 6, wheel | Change weapon |
+| Q | Back to your last weapon |
 | R / H | Radio / horn |
 | Esc or P | Pause |
 

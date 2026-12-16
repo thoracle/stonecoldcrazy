@@ -39,7 +39,7 @@ function solid(x, z, w, d, h) {
     const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(c);
   }
 }
-// Push a circle out of walls. Mutates p{x,z}; returns the hit normal or null.
+// Push a circle out of walls. Mutates p{x,z}; returns the hit normal or null. The normal is one shared object: copy it to keep it.
 const hitN = { x: 0, z: 0 };
 export function pushOut(p, r, y = 0) {
   let hit = null;
@@ -84,7 +84,7 @@ export function rayWorld(ox, oy, oz, dx, dy, dz, max, pad = 0) {
   if (!pad && dy < -1e-4) best = Math.min(best, oy/-dy);
   const ix = 1/(dx || 1e-9), iz = 1/(dz || 1e-9), iy = 1/(dy || 1e-9);
   // walk the collision grid cell by cell; colliders are registered in every cell they touch
-  let cx = Math.floor(ox/CELL), cz = Math.floor(oz/CELL); const qx = dx > 0 ? 1 : -1, qz = dz > 0 ? 1 : -1, ddx = Math.abs(CELL*ix), ddz = Math.abs(CELL*iz);
+  let cx = Math.floor(ox/CELL), cz = Math.floor(oz/CELL); const qx = dx < 0 ? -1 : 1, qz = dz < 0 ? -1 : 1, ddx = Math.abs(CELL*ix), ddz = Math.abs(CELL*iz);
   let tx = ((cx+(qx > 0 ? 1 : 0))*CELL-ox)*ix, tz = ((cz+(qz > 0 ? 1 : 0))*CELL-oz)*iz, at = 0;
   for (let n = 0; n < 40 && at < best; n++) {
     const list = grid.get(key(cx, cz));
@@ -320,6 +320,7 @@ export function resetProps() { for (const p of [...flying]) restoreProp(p); }
 // day/night keyframes: [time, horizon, zenith, sun colour, sun power, ambient, night]
 const KEYS = [[0, '#12203a', '#050a1c', '#7fa8e0', .9, 1.15, 1], [.2, '#1c2c4a', '#0a1430', '#7fa8e0', .9, 1.15, 1], [.28, '#e89a78', '#3c5688', '#ffc09a', 1.7, 1.5, .35], [.4, '#bcd9e6', '#4e8fc0', '#fff2dc', 2.6, 2, 0], [.62, '#c4dbe4', '#5590bd', '#fff0d8', 2.6, 2, 0], [.74, '#f0935e', '#4a4a86', '#ffa86a', 2.2, 1.6, .35], [.82, '#8a4a6a', '#1b2350', '#c890c0', 1.1, 1.3, .85], [.9, '#12203a', '#050a1c', '#7fa8e0', .9, 1.15, 1], [1, '#12203a', '#050a1c', '#7fa8e0', .9, 1.15, 1]];
 const ca = new THREE.Color(), cb = new THREE.Color();
+const near60 = (a, v) => v-30+(((a-v+30)%60)+60)%60; // wrap into the box of snow around v
 export function updateWorld(dt, cam, focus, scene, clock) {
   W.time = (W.time+dt/420)%1;
   let k = 0; while (KEYS[k+1][0] < W.time) k++;
@@ -333,10 +334,10 @@ export function updateWorld(dt, cam, focus, scene, clock) {
   for (const m of W.wallMats) m.emissiveIntensity = .08+W.night*.95;
   glowMat.opacity = W.night; poolMat.opacity = W.night*.42; signMat.color.setScalar(.65+W.night*.5);
   const s = W.snow.geometry.attributes.position, A = s.array, c = cam.position;
-  for (let i = 0; i < A.length; i += 3) { A[i] += Math.sin(clock*.7+i)*dt*.8; A[i+1] -= dt*(2.2+i%5*.3); for (const [o, v] of [[0, c.x], [1, c.y], [2, c.z]]) { const d = A[i+o]-v+30; A[i+o] = v-30+((d%60)+60)%60; } }
+  for (let i = 0; i < A.length; i += 3) { A[i] += Math.sin(clock*.7+i)*dt*.8; A[i+1] -= dt*(2.2+i%5*.3); A[i] = near60(A[i], c.x); A[i+1] = near60(A[i+1], c.y); A[i+2] = near60(A[i+2], c.z); }
   s.needsUpdate = true;
   for (const p of flying) {
-    p.t += dt; p.vy -= 18*dt; p.x += p.vx*dt; p.z += p.vz*dt; p.y = Math.max(.15, p.y+p.vy*dt); if (p.y <= .16) { p.vx *= .9; p.vz *= .9; p.vy = 0; }
+    p.t += dt; p.vy -= 18*dt; p.x += p.vx*dt; p.z += p.vz*dt; p.y = Math.max(.15, p.y+p.vy*dt); if (p.y <= .16) { const k = Math.exp(-6.3*dt); p.vx *= k; p.vz *= k; p.vy = 0; }
     p.down = Math.min(1.5, p.down+dt*5);
     if (p.t > 45 && Math.hypot(p.hx-focus.x, p.hz-focus.z) > 130) { // council crews put it back once you have left
       restoreProp(p);

@@ -16,8 +16,7 @@ function fit() { if (!host) return; const w = host.clientWidth || 300, h = host.
 export function show(el, o, d, y) { if (!init()) return; hide(); host = el; obj = o; scene.add(o); el.append(R.domElement); fit(); dist = want = d; lookY = wantY = y; auto = true; last = performance.now(); tick(last); }
 export function focus(d, y, face) { want = d; wantY = y; if (face) { auto = false; spin = Math.atan2(Math.sin(spin), Math.cos(spin)); vel = 0; turnTo = .25; } else turnTo = null; }
 let turnTo = null;
-export function swap(o) { if (!obj) return; scene.remove(obj); obj = o; scene.add(o); }
-export function hide() { cancelAnimationFrame(raf); if (obj) scene.remove(obj); obj = host = null; turnTo = null; R?.domElement.remove(); }
+export function hide() { cancelAnimationFrame(raf); if (obj) { scene.remove(obj); obj.userData.free?.(); } obj = host = null; turnTo = null; R?.domElement.remove(); }
 function tick(t) {
   if (!host) return; if (!host.isConnected) return hide(); raf = requestAnimationFrame(tick); const dt = Math.min(.05, (t-last)/1000); last = t; if (R.domElement.width !== Math.round(host.clientWidth*R.getPixelRatio())) fit();
   if (auto) spin += dt*.5; else if (drag === null) { if (turnTo !== null) spin += (turnTo-spin)*Math.min(1, dt*6); else { spin += vel; vel *= .92; } } else turnTo = null;

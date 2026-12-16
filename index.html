@@ -15,8 +15,8 @@
 <link rel="manifest" href="assets/app.webmanifest">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 1 30 9v14L16 31 2 23V9z' fill='%2328323c'/><path d='M16 7l8 5v9l-8 5-8-5v-9z' fill='%23ff6a3d'/></svg>">
-<link rel="stylesheet" href="style.css?v=1.4.1">
-<script type="importmap">{"imports": {"three": "./vendor/three.module.js", "./js/world.js": "./js/world.js?v=1.4.1", "./js/models.js": "./js/models.js?v=1.4.1", "./js/game.js": "./js/game.js?v=1.4.1", "./js/fx.js": "./js/fx.js?v=1.4.1", "./js/audio.js": "./js/audio.js?v=1.4.1", "./js/cards.js": "./js/cards.js?v=1.4.1", "./js/preview.js": "./js/preview.js?v=1.4.1", "./js/ui.js": "./js/ui.js?v=1.4.1"}}</script>
+<link rel="stylesheet" href="style.css?v=1.5.0">
+<script type="importmap">{"imports": {"three": "./vendor/three.module.js", "./js/world.js": "./js/world.js?v=1.5.0", "./js/models.js": "./js/models.js?v=1.5.0", "./js/game.js": "./js/game.js?v=1.5.0", "./js/fx.js": "./js/fx.js?v=1.5.0", "./js/audio.js": "./js/audio.js?v=1.5.0", "./js/cards.js": "./js/cards.js?v=1.5.0", "./js/preview.js": "./js/preview.js?v=1.5.0", "./js/ui.js": "./js/ui.js?v=1.5.0"}}</script>
 </head>
 <body class="menu">
 <canvas id="view"></canvas>
@@ -33,7 +33,7 @@
   <div id="hint"></div>
   <div id="feed"></div>
   <div id="big"><b></b><span></span></div>
-  <div id="bust"><i></i></div>
+  <div id="bust"><i></i><b id="bustword"></b></div>
   <div id="won"></div>
   <div id="pops"></div>
 </div>
@@ -41,9 +41,9 @@
 
 <div id="touch">
   <div id="look"></div><div id="stick"><i></i></div>
-  <button data-k="fire" class="t-fire">FIRE</button><button data-k="jump" class="t-jump">JUMP</button>
+  <button data-k="fire" class="t-fire">FIRE</button><button data-k="jump" class="t-jump" id="b-jump">JUMP</button>
   <button data-k="use" class="t-use">USE</button><button data-k="weapon" class="t-weapon">SWAP</button><button data-k="other" class="t-other" hidden><img alt="" hidden><b></b></button>
-  <button data-k="sprint" class="t-sprint">RUN</button><button data-k="cards" class="t-cards">CARDS</button><button data-k="pause" class="t-pause" aria-label="Pause">II</button>
+  <button data-k="sprint" class="t-sprint" id="b-run">RUN</button><button data-k="cards" class="t-cards">CARDS</button><button data-k="pause" class="t-pause" aria-label="Pause">II</button>
 </div>
 
 <main id="menu">
@@ -71,11 +71,12 @@
   <button id="fresh">Start fresh</button>
   <button class="back">Back</button></section>
 <section class="panel" id="controls" hidden><h2>Controls</h2>
-  <dl><dt>W A S D</dt><dd>Move / drive</dd><dt>Mouse</dt><dd>Look. Left button shoots, right button aims. The red dot is where the shot lands</dd><dt>Shift</dt><dd>Sprint</dd><dt>Space</dt><dd>Jump / handbrake</dd><dt>E</dt><dd>Get in or out, answer job phones</dd><dt>1 to 6, wheel</dt><dd>Change weapon</dd><dt>Q</dt><dd>Back to your last weapon</dd><dt>G or Tab</dt><dd>Cards, gear, garage and market</dd><dt>R</dt><dd>Change radio station</dd><dt>H</dt><dd>Horn</dd><dt>Esc or P</dt><dd>Pause</dd></dl>
-  <p>Lose the heat by staying out of sight, or pay $150 at Snowjob Respray (the teal S on your map). Orange lights in the sky mark work: people with jobs, and job phones. A gold light marks where the job wants you. They pay in cash and cards. Copies of a card level it up.</p>
+  <dl class="keys"><dt>W A S D</dt><dd>Move / drive</dd><dt>Mouse</dt><dd>Look. Left button shoots, right button aims. The red dot is where the shot lands</dd><dt>Shift</dt><dd>Sprint</dd><dt>Space</dt><dd>Jump / handbrake</dd><dt>E</dt><dd>Get in or out, take a job, use a garage, car lot or showroom</dd><dt>1 to 6, wheel</dt><dd>Change weapon</dd><dt>Q</dt><dd>Back to your last weapon</dd><dt>G or Tab</dt><dd>Cards, gear, garage and market</dd><dt>R</dt><dd>Change radio station</dd><dt>H</dt><dd>Horn</dd><dt>Esc or P</dt><dd>Pause</dd></dl>
+  <dl class="fingers"><dt>Left circle</dt><dd>Move / drive</dd><dt>Drag anywhere</dt><dd>Look. You can also drag on FIRE while shooting. The red dot is where the shot lands</dd><dt>USE</dt><dd>Get in or out, take a job, use a garage, car lot or showroom</dd><dt>Gold ring</dt><dd>Back to your last weapon</dd><dt>SWAP</dt><dd>Go through all your weapons</dd><dt>RUN</dt><dd>Run. In a car: next radio station, or nitro if it has some</dd><dt>JUMP</dt><dd>Jump. In a car: handbrake</dd><dt>CARDS</dt><dd>Cards, gear, garage and market</dd></dl>
+  <p>Lose the heat by staying out of sight, or pay for a new colour at Snowjob Respray (the teal S on your map). Orange lights in the sky mark work: people with jobs, and job phones. A gold light marks where the job wants you. They pay in cash and cards. Copies of a card level it up.</p>
   <button class="back">Back</button></section>
 <section class="panel" id="scores" hidden><h2>High scores</h2><ol id="board"></ol><button class="back">Back</button></section>
-<section class="panel" id="paused" hidden><h2>Paused</h2><button id="resume">Resume</button><button id="p-cards">Cards and gear</button><button data-panel="settings">Settings</button><button data-panel="controls">Controls</button><button id="restart">Restart</button><button id="quit">Main menu</button></section>
+<section class="panel" id="paused" hidden><h2>Paused</h2><p id="stale"></p><button id="resume">Resume</button><button id="p-cards">Cards and gear</button><button data-panel="settings">Settings</button><button data-panel="controls">Controls</button><button id="restart">Restart</button><button id="quit">Main menu</button></section>
 <section class="panel" id="over" hidden><h2 id="overtitle"></h2><p id="overstats"></p>
   <form id="scoreform"><label>Name <input id="initials" maxlength="12" autocomplete="off" placeholder="COLE"></label><button>Save score</button></form>
   <button id="again">Back on the street</button><button id="tomenu">Main menu</button></section>
@@ -92,6 +93,6 @@
 </section>
 <div id="rotate"><b>Turn your phone sideways</b><span>Basalt Bay is a landscape kind of town.</span></div>
 <noscript>Stone Cold Crazy needs JavaScript and WebGL.</noscript>
-<script type="module" src="js/main.js?v=1.4.1"></script>
+<script type="module" src="js/main.js?v=1.5.0"></script>
 </body>
 </html>

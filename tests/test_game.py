@@ -90,7 +90,7 @@ def test_shooting_raises_heat_and_score(page):
 
 
 def test_heat_escalates_then_cools(page):
-    r = page.run(40, "if (i === 0) S.crime(700); G.me.hp = 100; G.seenU ||= new Set(); G.cars.forEach(c => { if (c.driver === 'law') G.seenU.add(c.type); if (c.driver === 'gang') G.seenU.add('gang'); }); if (G.heli) G.seenU.add('heli'); if (G.seenU.size >= 5) return [...G.seenU]")
+    r = page.run(40, "if (i === 0) S.crime(900); G.me.hp = 100; G.seenU ||= new Set(); G.cars.forEach(c => { if (c.driver === 'law') G.seenU.add(c.type); if (c.driver === 'gang') G.seenU.add('gang'); }); if (G.heli) G.seenU.add('heli'); if (G.seenU.size >= 5) return [...G.seenU]")
     assert {"tank", "apc", "tacvan", "heli", "gang"} <= set(r)
     r = page.run(1, "S.cool(); return G.level")
     assert r == 5
@@ -130,7 +130,7 @@ def test_every_contract_starts_and_one_pays(page):
 
 
 def test_simulation_is_cheap_enough(page):
-    ms = page.run(16, "if (i === 0) S.crime(700); G.me.hp = 100; if (i === 360) G.t0 = performance.now(); if (i === 420) return (performance.now()-G.t0)/60")
+    ms = page.run(16, "if (i === 0) S.crime(900); G.me.hp = 100; if (i === 360) G.t0 = performance.now(); if (i === 420) return (performance.now()-G.t0)/60")
     print("ms per simulated frame at max heat:", ms)
     assert ms < 12
 
@@ -313,7 +313,7 @@ def test_jacked_car_kept_fitted_moved_and_lost(page):
       out.kept = SCC.keepCar(); out.paid = 5000-C.S.cash; const rec = C.S.cars[0], top = v.s.acc; C.addCard('angry_six'); C.fitPart(rec, 0, 'angry_six'); out.faster = v.s.acc > top;
       const two = C.addCar('firstcar', '#c4553f'); C.fitPart(two, 0, 'angry_six'); out.moved = [rec.parts[0], two.parts[0]]; out.back = v.s.acc === top; C.fitPart(rec, 0, 'angry_six');
       v.hp = -1; v.burn = .01; G.me.car = null; G.me.x += 40; f(3); out.lost = !C.S.cars.includes(rec); out.card = !!C.S.cards.angry_six; out.free = !C.carOf('angry_six'); return out; }""")
-    assert r == {"kept": True, "paid": 450, "faster": True, "moved": [None, "angry_six"], "back": True, "lost": True, "card": True, "free": True}
+    assert r == {"kept": True, "paid": 1200, "faster": True, "moved": [None, "angry_six"], "back": True, "lost": True, "card": True, "free": True}
 
 
 def test_garage_refuses_police_cars(page):
@@ -534,14 +534,14 @@ SMALL = """()=>{const o={};const w=document.createTreeWalker(document.body,4);le
 FILL = """()=>{const C=SCC.Cd; C.IDS.forEach((id,i)=>{if(i%4!==3)C.addCard(id,1+i%5*3)}); C.S.cash=42000; for(const k of C.SLOTS){const id=C.IDS.filter(i=>C.S.cards[i]&&C.CARDS[i].kind===k).pop(); if(id)C.wear(id)} const a=C.addCar('trustfund','#4f8f9c'); C.addCar('schoolrun','#e0b14e');C.addCar('divorce','#c4553f'); ['overcompensator','angry_six','spiked_set','bank_door','fizzy_nitro'].forEach(id=>{C.CHASSIS[a.type].slots.forEach((s,i)=>{if(!a.parts[i]&&C.S.cards[id]&&!C.carOf(id)&&C.CARDS[id].kind===s)C.fitPart(a,i,id)})}); ['hearse','shiv','mule','firstcar','influencer'].forEach(C.sawCar)}"""
 
 
-@pytest.mark.parametrize("size", [{"viewport": {"width": 844, "height": 390}, "has_touch": True, "is_mobile": True}, {"viewport": {"width": 1280, "height": 720}}], ids=["phone", "desktop"])
+@pytest.mark.parametrize("size", [{"viewport": {"width": 844, "height": 390}, "has_touch": True, "is_mobile": True}, {"viewport": {"width": 667, "height": 375}, "has_touch": True, "is_mobile": True}, {"viewport": {"width": 1280, "height": 720}}], ids=["phone", "small-phone", "desktop"])
 def test_no_text_under_16px_and_menu_fits(browser, base, size):
     p = open_game(browser, base, **size)
     small = {}
     def look(name):
         small.update({f"{name}: {k}": v for k, v in p.evaluate(SMALL).items()})
     look("menu")
-    over = p.evaluate("[...document.querySelectorAll('#menu h1, #menu button')].filter(e => { const r = e.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight; }).map(e => e.textContent)")
+    over = p.evaluate("[...document.querySelectorAll('#menu h1, #menu button, #status')].filter(e => { const r = e.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight; }).map(e => e.textContent)")
     assert over == []
     for x in ("news", "settings", "controls", "scores"):
         p.evaluate(f"document.querySelector('[data-panel={x}]').click()")
@@ -563,3 +563,173 @@ def test_no_text_under_16px_and_menu_fits(browser, base, size):
     assert small == {}
     assert p.errors == []
     p.context.close()
+
+
+# ------------------------------------------------- found by review, 1.5.0
+def test_reselling_a_stolen_car_never_pays(page):
+    assert page.evaluate("Object.keys(SCC.Cd.CHASSIS).filter(t => SCC.Cd.resale({ type: t }) >= SCC.Cd.feeFor(t))") == []
+
+
+def test_an_idle_tab_never_overwrites_a_newer_save(browser, base):
+    ctx = browser.new_context()
+    a, b = ctx.new_page(), ctx.new_page()
+    for p in (a, b):
+        p.goto(base + "/?debug=manual")
+        p.wait_for_function("window.SCC", timeout=60000)
+    a.evaluate("() => { SCC.G.cash = 7777; SCC.Cd.saveNow(); }")
+    b.wait_for_function("SCC.Cd.stale")
+    b.evaluate("() => { SCC.G.cash = 5; SCC.Cd.saveNow(); }")
+    b.close(run_before_unload=False)
+    a.reload()
+    a.wait_for_function("window.SCC")
+    assert a.evaluate("SCC.G.cash") == 7777
+    ctx.close()
+
+
+def test_a_save_from_another_version_is_backed_up(browser, base):
+    p = open_game(browser, base)
+    p.evaluate("""() => { SCC.Cd.wipe(); localStorage.setItem('scc.save', '{"v":2,"cash":9}'); }""")
+    p.reload()
+    p.wait_for_function("window.SCC")
+    assert p.evaluate("localStorage.getItem('scc.save.bak')") == '{"v":2,"cash":9}'
+    p.wait_for_function("document.getElementById('status').textContent.includes('backup')")
+    p.context.close()
+
+
+def test_a_click_shorter_than_a_frame_still_fires(page):
+    assert page.run(1, "if (i === 0) { S.selectWeapon(0, 1); input.fireP = true; G.a0 = G.me.weapons.pistol; } if (i === 3) return G.a0-G.me.weapons.pistol") == 1
+
+
+def test_walls_are_remembered_per_person(page):
+    r = page.evaluate("() => {" + LOOP + """ G.level = 1; const w = W.colliders.filter(c => c.x1-c.x0 > 8 && c.z1-c.z0 > 8)[3], a = SCC.newPed('cop', w.x0-.2, (w.z0+w.z1)/2, 'hunt'), b = SCC.newPed('cop', (w.x0+w.x1)/2, w.z0-.2, 'hunt'); G.me.x = (w.x0+w.x1)/2; G.me.z = w.z1+30; G.me.x += 20; f(1); return a.wall && b.wall ? a.wall !== b.wall : 'no wall'; }""")
+    assert r is True
+
+
+def test_a_parked_car_does_not_stop_an_arrest(page):
+    r = page.run(9, "if (i === 0) { G.me.x = -310; G.me.z = -244; S.newCar('mule', -310, -242, Math.PI/2); G.cop = S.newPed('cop', -310, -239.6, 'hunt'); S.crime(25); } G.level = 1; G.heat = 25; G.seen = G.clock; if (G.me.dead) return G.how")
+    assert r == "busted"
+
+
+def test_bail_out_works_at_a_garage(page):
+    r = page.run(1, "if (i === 0) { const g = S.W.places.garage[0], c = S.newCar('mule', g[0], g[1], 0); G.me.x = c.x; G.me.z = c.z; G.me.car = c; c.driver = 'me'; c.burn = 3; input.use = true; } if (i === 2) return [!G.me.car, G.state]")
+    assert r == [True, "play"]
+
+
+def test_heat_holds_in_the_menu_and_peak_is_reported(page):
+    r = page.evaluate("""() => { const { G } = SCC; SCC.crime(400); const l = G.level; G.state = 'menu'; for (let i = 0; i < 900; i++) SCC.frame(.1); G.state = 'play'; SCC.frame(.02); const held = G.level === l; SCC.cool(true); G.me.safe = 0; SCC.explode(G.me.x, 0, G.me.z, 8, 900, null); return [held, G.run.level === l]; }""")
+    assert r == [True, True]
+
+
+def test_keyboard_in_the_card_screens_and_menus(browser, base):
+    p = open_game(browser, base)
+    p.click("#m-cards")
+    for _ in range(6):
+        p.keyboard.press("Tab")
+    assert p.is_visible("#cards")
+    p.focus("[data-slot=head]")
+    p.keyboard.press("Enter")
+    assert p.evaluate("document.activeElement.dataset.slot") == "head"
+    p.focus("#cbody .tile")
+    p.keyboard.press("Enter")
+    assert p.is_visible("#sheet") and p.evaluate("document.getElementById('sheet').contains(document.activeElement)")
+    p.keyboard.press("Escape")
+    assert not p.is_visible("#sheet") and p.is_visible("#cards")
+    p.keyboard.press("Escape")
+    assert p.evaluate("SCC.G.state") == "menu"
+    p.click("#menu [data-panel=settings]")
+    p.keyboard.press("Escape")
+    assert not p.is_visible("#settings")
+    p.evaluate("SCC.start()")
+    p.evaluate("SCC.pause()")
+    p.wait_for_timeout(450)
+    p.keyboard.press("Escape")
+    assert p.evaluate("SCC.G.state") == "play"
+    assert p.errors == []
+    p.context.close()
+
+
+def test_turning_the_phone_upright_pauses(browser, base):
+    p = open_game(browser, base, viewport={"width": 667, "height": 375}, has_touch=True, is_mobile=True)
+    p.evaluate("() => { document.documentElement.requestFullscreen = undefined; SCC.start(); }")
+    for tab in ("gear", "garage"):
+        p.evaluate(f"SCC.openUI('{tab}')")
+        assert p.evaluate("(() => { const e = document.getElementById('cbody'); return e.scrollWidth-e.clientWidth; })()") <= 0
+        p.evaluate("SCC.closeUI()")
+    p.set_viewport_size({"width": 375, "height": 667})
+    p.wait_for_function("SCC.G.state === 'pause'")
+    p.context.close()
+
+
+def test_a_trackpad_swipe_changes_weapon_once(page):
+    page.evaluate("() => { SCC.give('smg', 50); SCC.give('rocket', 5); SCC.selectWeapon(0, 1); for (let i = 0; i < 12; i++) dispatchEvent(new WheelEvent('wheel', { deltaY: 4 })); }")
+    assert page.evaluate("SCC.G.me.w") == 2
+    for step in ("{ deltaY: -4 }", "{ deltaX: -120, shiftKey: true }"):  # a slow notch on a Mac, and a notch while sprinting
+        page.evaluate("SCC.selectWeapon(0, 2)")
+        page.wait_for_timeout(350)
+        page.evaluate(f"dispatchEvent(new WheelEvent('wheel', {step}))")
+        assert page.evaluate("SCC.G.me.w") == 1
+
+
+def test_no_code_is_lost_behind_a_comment():
+    for f in (ROOT / "js").glob("*.js"):
+        for n, line in enumerate(f.read_text().splitlines(), 1):
+            tail = re.search(r"(?<![:'\"])// (.*)$", line)
+            assert not (tail and re.search(r"\)\s*;|=>|\w = \w|;\s*\}|(^|\s)(function|const|let|import|export) \S+.*[({=]|(for|if) \(", tail[1])), f"{f.name}:{n}"
+
+
+def touch_game(browser, base, **size):
+    p = open_game(browser, base, viewport=size or {"width": 844, "height": 390}, has_touch=True, is_mobile=True)
+    p.evaluate("() => { document.documentElement.requestFullscreen = undefined; SCC.start(); }")
+    return p
+
+
+def test_dragging_looks_and_titles_clear(browser, base):
+    p = touch_game(browser, base)
+    cdp = p.context.new_cdp_session(p)
+    yaw = p.evaluate("SCC.G.cam.yaw")
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 420, "y": 250}]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": 520, "y": 250}]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    assert abs(p.evaluate("SCC.G.cam.yaw") - yaw) > .3
+    assert p.evaluate("document.getElementById('big').classList.contains('on')")
+    p.evaluate("() => { SCC.gain('hard_hat'); for (let i = 0; i < 150; i++) { SCC.G.me.hp = 100; SCC.frame(1/30); } }")
+    assert p.evaluate("[document.getElementById('big').classList.contains('on'), SCC.G.got.length]") == [False, 0]
+    p.context.close()
+
+
+def test_dying_costs_the_same_if_you_reload(page):
+    assert page.evaluate("() => { const { G } = SCC; G.cash = 1000; G.me.safe = 0; SCC.explode(G.me.x, 0, G.me.z, 8, 900, null); const a = G.cash; SCC.respawn(); return [a, G.cash]; }") == [900, 900]
+
+
+def test_wrecks_do_not_pile_up(page):
+    assert page.evaluate("() => {" + LOOP + " for (let i = 0; i < 30; i++) { const c = SCC.newCar('mule', G.me.x+(i%6)*5-12, G.me.z+8+Math.floor(i/6)*5, 0); c.burn = .01; c.hp = -1; } f(60); return G.cars.filter(c => c.wreck).length; }") <= 12
+
+
+def test_job_markers_are_where_they_should_be(page):
+    r = page.evaluate("""() => { const { G, input } = SCC, out = []; for (let k = 0; k < 160; k++) { const p = G.phones[k%G.phones.length]; G.state = 'play'; G.me.hp = 100; G.me.x = p.x; G.me.z = p.z; G.me.car = null; G.contract = null; input.use = true; SCC.frame(.02); const c = G.contract; if (c && c.x !== null) out.push(Math.round(Math.hypot(c.x-p.x, c.z-p.z))); G.cars = G.cars.filter(q => { if (q.parked) SCC.G.scene.remove(q.m.root); return !q.parked; }); } return out; }""")
+    assert len(r) > 60 and max(r) < 260
+
+
+def test_police_stand_down_when_the_heat_is_gone(page):
+    assert page.run(6, "if (i === 0) { G.c = S.newPed('cop', G.me.x+8, G.me.z, 'hunt'); S.crime(100); G.c.angry = true; } if (i === 20) { S.cool(true); } if (i === 25) G.h0 = G.me.hp; if (i === 170) return [G.level, G.c.angry, G.c.tg === G.me]") == [0, False, False]
+
+
+def test_gang_job_counts_kills_anywhere_and_spawns_out_of_sight(page):
+    r = page.run(20, """if (i === 0) { G.contract = { kind: 'gang', npc: 'frost', title: 'T', text: '', n: 4, g: 'magpie', time: 150, pay: 400, x: G.me.x, z: G.me.z }; }
+      const t = G.peds.find(p => p.job === G.contract); if (t) { t.x = G.me.x+90; t.z = G.me.z; const n = G.contract.n; t.hp = 1; S.explode(t.x, 0, t.z, 3, 50, G.me); return [n, G.contract.n]; }""")
+    assert r == [4, 3]
+
+
+def test_level_ups_always_show_a_gain(page):
+    assert page.evaluate("""() => { const C = SCC.Cd; return C.IDS.filter(id => { const a = C.cardFx(id, 1), b = C.cardFx(id, 2); return !Object.keys(a).some(s => b[s]-a[s] > .0035); }); }""") == []
+
+
+def test_restart_is_not_a_free_escape(page):
+    r = page.evaluate("""() => { const { G, Cd } = { ...SCC, Cd: SCC.Cd }, click = () => { SCC.pause(); document.getElementById('restart').click(); }; G.cash = 1000; click(); const calm = G.cash;
+      const rec = Cd.addCar('mule', '#c4553f'); SCC.driveOut(rec); G.own.burn = 3; SCC.crime(200); click(); return [calm, G.cash, G.level, Cd.S.cars.length]; }""")
+    assert r == [1000, 800, 0, 0]
+
+
+def test_bumping_cars_does_not_build_the_combo(page):
+    r = page.run(12, CAR % "plow" + "if (i > 2) { if (i%30 === 3) S.newCar('mule', G.me.x+Math.sin(G.me.h)*9, G.me.z+Math.cos(G.me.h)*9, 0, { driver: 'civ' }); input.f = 1; G.me.hp = 100; if (G.me.car) G.me.car.hp = 300; } const p = G.pops.find(q => q.label === 'CRASH'); if (p) G.hit = G.combo; if (i === 350) return G.hit")
+    assert r is not None and r < 3

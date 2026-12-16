@@ -438,3 +438,36 @@ def test_taps_on_the_game_never_reach_the_browser(browser, base):
     p.tap(".t-sprint")
     assert p.evaluate("SCC.input.sprint")
     p.context.close()
+
+
+def test_sound_recovers_from_an_interruption(browser, base):
+    ctx = browser.new_context()
+    ctx.add_init_script("""const A = window.AudioContext; window.made = []; window.AudioContext = class extends A { constructor() { super(); made.push(this); } get state() { return this.stuck || super.state; } resume() { return this.stuck ? Promise.reject(new Error('no')) : super.resume(); } };""")
+    p = ctx.new_page()
+    errors = []
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.goto(base + "/?debug=manual")
+    p.wait_for_function("window.SCC")
+    p.evaluate("SCC.Cd.S.look = { ...SCC.Cd.DEFAULT_LOOK }")
+    p.click("#play")
+    p.wait_for_function("made[0].state === 'running'")
+    p.evaluate("made[0].stuck = 'interrupted'; dispatchEvent(new Event('focus'))")
+    p.wait_for_timeout(100)
+    assert p.evaluate("made.length") == 1  # no tap yet, so no new context
+    p.keyboard.press("h")
+    p.wait_for_function("made.length === 2 && made[1].state === 'running'")
+    p.evaluate("SCC.pause()")
+    p.wait_for_function("made[1].state === 'suspended'")
+    p.keyboard.press("h")
+    p.wait_for_timeout(200)
+    assert p.evaluate("[made.length, made[1].state]") == [2, "suspended"]  # paused on purpose stays quiet
+    p.click("#resume")
+    p.wait_for_function("made[1].state === 'running'")
+    assert errors == []
+    ctx.close()
+
+
+def test_home_screen_files_are_served(page, base):
+    r = page.evaluate("""async () => { const u = new URL(document.querySelector('link[rel=manifest]').href), m = await (await fetch(u)).json(), out = [new URL(m.start_url, u).pathname, m.orientation];
+      for (const i of [...m.icons.map(i => new URL(i.src, u)), document.querySelector('link[rel=apple-touch-icon]').href]) { const b = await createImageBitmap(await (await fetch(i)).blob()); out.push(b.width); } return out; }""")
+    assert r == ["/", "landscape", 180, 512, 180]

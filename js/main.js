@@ -64,6 +64,16 @@ document.addEventListener('pointerlockchange', () => { const was = locked; locke
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') pause(); });
 function clearInput() { for (const k in keys) keys[k] = false; Object.assign(input, { f: 0, s: 0, sprint: false, jump: false, fire: false, fireP: false, aim: false, use: false, horn: false }); document.querySelectorAll('#touch .down').forEach(b => b.classList.remove('down')); }
 
+/* iPhone and iPad, as an app on the Home Screen */
+// iOS reads this when the icon is added. An iPhone draws under its status bar strip; an iPad (which calls itself a Mac) keeps its clock.
+if (/iPhone|iPod/.test(navigator.userAgent)) document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = 'black-translucent';
+// Opened with the phone already on its side, the page can be laid out as if upright. Rewriting the viewport tag makes iOS measure again.
+function nudge() { const m = document.querySelector('meta[name="viewport"]'), side = screen.orientation ? screen.orientation.type.startsWith('landscape') : Math.abs(window.orientation) === 90; if (!side || innerWidth > innerHeight) return; const c = m.content; m.content = c+',height=device-height'; requestAnimationFrame(() => { m.content = c; scrollTo(0, 0); size(); }); }
+if (navigator.standalone) { nudge(); for (const t of [250, 1000, 2500]) setTimeout(nudge, t); addEventListener('orientationchange', () => setTimeout(nudge, 300)); }
+// iOS Safari can leave what was under a closed screen unpainted: lift the view onto a fresh layer for two frames
+const repaint = () => { for (const id of ['view', 'touch']) { const s = $(id).style; s.transform = 'translateZ(0)'; requestAnimationFrame(() => requestAnimationFrame(() => { s.transform = ''; })); } };
+{ const o = new MutationObserver(l => { if (l.some(m => m.target.hidden)) repaint(); }); for (const e of document.querySelectorAll('.panel, #cards, #creator')) o.observe(e, { attributeFilter: ['hidden'] }); }
+
 /* touch */
 // iOS ignores user-scalable=no, and touch-action on the page does not reach the buttons. Taps on the game never become page gestures;
 // menus keep scrolling and clicking, without pinch. If the page is already zoomed, a pinch is let through so it can be undone.

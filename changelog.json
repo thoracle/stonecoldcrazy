@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.2.1",
+    "date": "2026-12-16",
+    "title": "Better on iPhone and iPad",
+    "new": [
+      "Add the game to your Home Screen to play it full screen: in Safari, tap Share, then Add to Home Screen"
+    ],
+    "fixed": [
+      "Sound comes back after a call, Siri, a locked screen or switching apps",
+      "The score, map and messages stay clear of the notch",
+      "Opening from the Home Screen with the phone on its side fills the screen",
+      "The view redraws properly after a menu closes",
+      "No more empty dark bar under the score on phones"
+    ]
+  },
+  {
     "version": "1.2.0",
     "date": "2026-12-15",
     "title": "Points in the air",

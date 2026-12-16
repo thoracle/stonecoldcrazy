@@ -100,3 +100,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin-bottom:14px}d
 #pops .mid b{font-size:2.3rem;color:var(--gold)}#pops .huge b{font-size:3.3rem;color:var(--ember)}#mayhem{display:inline-block;transform-origin:100% 50%}
 /* no double-tap zoom on iPhone and iPad: touch-action does not inherit, so say it everywhere */
 *{touch-action:manipulation;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}#touch,#touch *,#view,.viewer{touch-action:none}
+/* keep the HUD clear of the notch and home bar. Things placed by screen position stay on the whole screen. */
+#hud{inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);padding:0}#pops{position:fixed;inset:0}#cross{position:fixed}
+.touch #mapbox{left:70px}.touch #won{right:180px}
+#won{opacity:0;transition:transform .28s cubic-bezier(.2,.9,.3,1),opacity .2s}#won.on{opacity:1}

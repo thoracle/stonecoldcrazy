@@ -3,19 +3,32 @@ let ac, sfx, mus, noise, eng, sir, seqTimer, step = 0, nextT = 0, song;
 export const STATIONS = ['SLAB FM', 'PERMAFROST 88', 'RADIO OFF'];
 export const audio = { station: 0, driving: false };
 export function initAudio(v) {
-  if (ac) { ac.resume(); return; }
+  vols = v; held = false; if (ac) { wake(true); return; } build();
+}
+let vols = { sound: 1, music: 1 }, held = false, failed = 0, check = 0; // held: paused on purpose
+function build() {
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-  ac = new AC();
+  ac = new AC(); lastHit = 0;
   const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination);
   sfx = ac.createGain(); mus = ac.createGain(); sfx.connect(comp); mus.connect(comp);
   noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random()*2-1;
   const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
   o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 300; g.gain.value = 0; o.connect(f); o2.connect(f); f.connect(g); g.connect(sfx); o.start(); o2.start(); eng = { o, o2, f, g };
   const s = ac.createOscillator(), sg = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain(); s.type = 'triangle'; s.frequency.value = 820; l.frequency.value = .9; lg.gain.value = 260; l.connect(lg); lg.connect(s.frequency); sg.gain.value = 0; s.connect(sg); sg.connect(sfx); s.start(); l.start(); sir = sg;
-  setVolumes(v.sound, v.music); compose(); nextT = ac.currentTime+.1; seqTimer = setInterval(sequence, 60);
+  setVolumes(vols.sound, vols.music); compose(); nextT = ac.currentTime+.1; clearInterval(seqTimer); seqTimer = setInterval(sequence, 60);
 }
-export function setVolumes(s, m) { if (ac) { sfx.gain.value = s*.8; mus.gain.value = m*.42; } }
-export function suspend(on) { if (ac) on ? ac.suspend() : ac.resume(); }
+export function setVolumes(s, m) { vols = { sound: s, music: m }; if (ac) { sfx.gain.value = s*.8; mus.gain.value = m*.42; } }
+export function suspend(on) { held = on; if (ac) on ? ac.suspend().catch(() => {}) : wake(false); }
+// Calls, Siri, screen locks and app switches stop the sound on iOS, and it may only come back inside a tap. So try on return, try again
+// on the next tap, and if the old context is stuck for good, build a new one inside that tap.
+function wake(gesture) {
+  if (!ac || held || document.hidden || ac.state === 'running') { if (ac?.state === 'running') failed = 0; return; }
+  if (gesture && (ac.state === 'interrupted' || failed > 0)) { ac.close().catch(() => {}); build(); failed = 0; } ac.resume().catch(() => {});
+  clearTimeout(check); check = setTimeout(() => { if (!held && !document.hidden) failed = ac.state === 'running' ? 0 : failed+1; }, 400);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) ac?.suspend().catch(() => {}); else wake(false); });
+for (const ev of ['pageshow', 'focus']) addEventListener(ev, () => wake(false));
+for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => wake(true), { capture: true, passive: true });
 function burst(t, dur, freq, vol, type = 'lowpass', out = sfx, end = 80) {
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; f.type = type; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(end, t+dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t+dur); s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random()*.5); s.stop(t+dur);
